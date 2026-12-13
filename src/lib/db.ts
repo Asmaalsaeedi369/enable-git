@@ -86,11 +86,33 @@ export async function saveBudget(currency: string, category: string, limitMinor:
   }
 }
 
-/** Deletes every transaction and budget the signed-in user owns. */
+/** Custom categories the user added (via the "Other" box), grouped by kind. */
+export async function fetchCustomCategories(): Promise<{ income: string[]; expense: string[] }> {
+  const { data, error } = await getSupabase()
+    .from("categories")
+    .select("kind,name")
+    .order("name", { ascending: true });
+  if (error) throw error;
+  const out = { income: [] as string[], expense: [] as string[] };
+  for (const row of data as { kind: "income" | "expense"; name: string }[]) {
+    out[row.kind].push(row.name);
+  }
+  return out;
+}
+
+export async function addCustomCategory(kind: "income" | "expense", name: string): Promise<void> {
+  // user_id defaults to auth.uid(); the primary key stops duplicates per user.
+  const { error } = await getSupabase().from("categories").insert({ kind, name });
+  if (error) throw error;
+}
+
+/** Deletes every transaction, budget and custom category the signed-in user owns. */
 export async function removeAllData(): Promise<void> {
   const sb = getSupabase();
   const tx = await sb.from("transactions").delete().not("id", "is", null);
   if (tx.error) throw tx.error;
   const b = await sb.from("budgets").delete().not("category", "is", null);
   if (b.error) throw b.error;
+  const c = await sb.from("categories").delete().not("name", "is", null);
+  if (c.error) throw c.error;
 }

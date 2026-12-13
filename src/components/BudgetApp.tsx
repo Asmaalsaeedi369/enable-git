@@ -5,6 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
+  OTHER,
   Transaction,
   TxType,
   currentMonth,
@@ -13,7 +14,9 @@ import {
 } from "@/lib/budget";
 import { CURRENCIES, DEFAULT_CURRENCY, fractionStep, formatMoney, minorToInput, toMinor } from "@/lib/currency";
 import {
+  addCustomCategory,
   fetchBudgets,
+  fetchCustomCategories,
   fetchTransactions,
   insertTransaction,
   removeAllData,
@@ -32,6 +35,15 @@ function messageOf(e: unknown): string {
   if (e instanceof Error) return e.message;
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return "Something went wrong.";
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Categories shown in a dropdown: built-ins, then the user's custom ones, with "Other" last. */
+function withCustom(builtIn: readonly string[], custom: string[]): string[] {
+  const base = builtIn.filter((c) => c !== OTHER);
+  const extra = custom.filter((c) => !base.some((b) => b.toLowerCase() === c.toLowerCase()));
+  return [...base, ...extra, OTHER];
 }
 
 // Entry point: only renders in the browser (no server-side Date or localStorage).
@@ -241,16 +253,25 @@ function AuthForm() {
 function Dashboard({ email }: { email: string }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [budgets, setBudgets] = useState<Record<string, number>>({});
+  const [customIncome, setCustomIncome] = useState<string[]>([]);
+  const [customExpense, setCustomExpense] = useState<string[]>([]);
   const [currency, setCurrency] = useState<string>(DEFAULT_CURRENCY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [month, setMonth] = useState<string>(currentMonth);
+  const [month, setMonth] = useState<string>(currentMonth); // YYYY-MM shown in the calendar
+  const [selectedDay, setSelectedDay] = useState<string | null>(null); // YYYY-MM-DD, optional filter
+  const [formDate, setFormDate] = useState<string>(todayISO);
 
-  // Transactions are loaded once (all currencies); budgets reload when the currency changes.
+  // Transactions and custom categories load once; budgets reload when the currency changes.
   useEffect(() => {
     let active = true;
-    fetchTransactions()
-      .then((tx) => active && setTransactions(tx))
+    Promise.all([fetchTransactions(), fetchCustomCategories()])
+      .then(([tx, cats]) => {
+        if (!active) return;
+        setTransactions(tx);
+        setCustomIncome(cats.income);
+        setCustomExpense(cats.expense);
+      })
       .catch((e) => active && setError(messageOf(e)))
       .finally(() => active && setLoading(false));
     return () => {
@@ -278,10 +299,18 @@ function Dashboard({ email }: { email: string }) {
     }
   }
 
+  const expenseCategories = useMemo(() => withCustom(EXPENSE_CATEGORIES, customExpense), [customExpense]);
+  const incomeCategories = useMemo(() => withCustom(INCOME_CATEGORIES, customIncome), [customIncome]);
+
   // Each currency is its own ledger: only this currency's transactions are shown and totalled.
   const ledger = useMemo(() => transactions.filter((t) => t.currency === currency), [transactions, currency]);
 
   const monthTx = useMemo(() => ledger.filter((t) => monthKey(t.date) === month), [ledger, month]);
+
+  const shownTx = useMemo(
+    () => (selectedDay ? monthTx.filter((t) => t.date === selectedDay) : monthTx),
+    [monthTx, selectedDay],
+  );
 
   const totals = useMemo(() => {
     let income = 0;
@@ -297,14 +326,20 @@ function Dashboard({ email }: { email: string }) {
     return { income, expense, balance: income - expense, byCategory };
   }, [monthTx]);
 
-  const months = useMemo(() => {
-    const set = new Set<string>([currentMonth(), ...ledger.map((t) => monthKey(t.date))]);
-    return [...set].sort().reverse();
-  }, [ledger]);
+  // Per-day income and expense for the calendar dots.
+  const dayTotals = useMemo(() => {
+    const out: Record<string, { income: number; expense: number }> = {};
+    for (const t of monthTx) {
+      const d = (out[t.date] ??= { income: 0, expense: 0 });
+      if (t.type === "income") d.income += t.amount;
+      else d.expense += t.amount;
+    }
+    return out;
+  }, [monthTx]);
 
   const visibleTx = useMemo(
-    () => [...monthTx].sort((a, b) => (a.date < b.date ? 1 : -1)),
-    [monthTx],
+    () => [...shownTx].sort((a, b) => (a.date < b.date ? 1 : -1)),
+    [shownTx],
   );
 
   function addTransaction(t: Omit<Transaction, "id">) {
@@ -333,17 +368,43 @@ function Dashboard({ email }: { email: string }) {
     });
   }
 
+  async function createCategory(kind: TxType, name: string) {
+    await addCustomCategory(kind === "income" ? "income" : "expense", name);
+    if (kind === "income") setCustomIncome((prev) => [...prev, name]);
+    else setCustomExpense((prev) => [...prev, name]);
+  }
+
   function clearAll() {
-    if (!window.confirm("Delete all transactions and budgets in every currency? This cannot be undone.")) return;
+    if (!window.confirm("Delete all transactions, budgets and custom categories? This cannot be undone.")) return;
     return attempt(async () => {
       await removeAllData();
       setTransactions([]);
       setBudgets({});
+      setCustomIncome([]);
+      setCustomExpense([]);
     });
   }
 
   async function signOut() {
     await getSupabase().auth.signOut();
+  }
+
+  function pickDay(day: string) {
+    setSelectedDay((cur) => (cur === day ? null : day));
+    setFormDate(day);
+  }
+
+  function shiftMonth(delta: number) {
+    const [y, m] = month.split("-").map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    setMonth(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`);
+    setSelectedDay(null);
+  }
+
+  function goToday() {
+    setMonth(currentMonth());
+    setSelectedDay(todayISO());
+    setFormDate(todayISO());
   }
 
   const money = (minor: number) => formatMoney(minor, currency);
@@ -370,8 +431,8 @@ function Dashboard({ email }: { email: string }) {
         </div>
       )}
 
-      {/* Currency + month pickers */}
-      <div className="flex flex-wrap items-center justify-center gap-3">
+      {/* Currency picker */}
+      <div className="flex justify-center">
         <label className="flex items-center gap-3 rounded-full border border-[#ebcfc8] bg-white/70 px-4 py-2 text-sm shadow-sm">
           <span className="text-[#6f5f5c]">Currency</span>
           <select
@@ -386,19 +447,19 @@ function Dashboard({ email }: { email: string }) {
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-3 rounded-full border border-[#ebcfc8] bg-white/70 px-4 py-2 text-sm shadow-sm">
-          <span className="text-[#6f5f5c]">Month</span>
-          <select
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-            className="bg-transparent font-medium text-[#2e3150] outline-none"
-          >
-            {months.map((m) => (
-              <option key={m} value={m}>{m}</option>
-            ))}
-          </select>
-        </label>
       </div>
+
+      {/* Calendar */}
+      <Calendar
+        month={month}
+        selectedDay={selectedDay}
+        dayTotals={dayTotals}
+        onPrev={() => shiftMonth(-1)}
+        onNext={() => shiftMonth(1)}
+        onToday={goToday}
+        onPickDay={pickDay}
+        money={money}
+      />
 
       {loading ? (
         <p className="text-center text-sm text-[#8a6f6a]">Loading your data…</p>
@@ -420,12 +481,20 @@ function Dashboard({ email }: { email: string }) {
             <Card title="Spending by category" className="lg:col-span-2">
               <SpendingChart byCategory={totals.byCategory} total={totals.expense} money={money} />
             </Card>
-            <TransactionForm currency={currency} onAdd={addTransaction} />
+            <TransactionForm
+              currency={currency}
+              date={formDate}
+              onDate={setFormDate}
+              categories={{ income: incomeCategories, expense: expenseCategories }}
+              onAdd={addTransaction}
+              onCreateCategory={createCategory}
+            />
           </div>
 
           {/* Budgets */}
           <BudgetPanel
             currency={currency}
+            categories={expenseCategories}
             budgets={budgets}
             spent={totals.byCategory}
             money={money}
@@ -433,9 +502,19 @@ function Dashboard({ email }: { email: string }) {
           />
 
           {/* Transactions */}
-          <Card title={`Transactions · ${currency} · ${month}`}>
+          <Card title={`Transactions · ${currency} · ${selectedDay ?? month}`}>
+            {selectedDay && (
+              <div className="mb-4 flex items-center justify-between text-sm">
+                <span className="text-[#6f5f5c]">Showing {selectedDay} only</span>
+                <button onClick={() => setSelectedDay(null)} className="text-[#8a6f6a] underline underline-offset-4 hover:text-[#2e3150]">
+                  Show whole month
+                </button>
+              </div>
+            )}
             {visibleTx.length === 0 ? (
-              <p className="py-6 text-center text-sm text-[#8a6f6a]">No {currency} transactions this month yet.</p>
+              <p className="py-6 text-center text-sm text-[#8a6f6a]">
+                No {currency} transactions {selectedDay ? "on this day" : "this month"} yet.
+              </p>
             ) : (
               <div className="overflow-hidden rounded-xl border border-[#f1e3df]">
                 <table className="w-full text-sm">
@@ -491,6 +570,105 @@ function Dashboard({ email }: { email: string }) {
         </>
       )}
     </div>
+  );
+}
+
+/* ---------- Calendar ---------- */
+
+function Calendar({
+  month,
+  selectedDay,
+  dayTotals,
+  onPrev,
+  onNext,
+  onToday,
+  onPickDay,
+  money,
+}: {
+  month: string;
+  selectedDay: string | null;
+  dayTotals: Record<string, { income: number; expense: number }>;
+  onPrev: () => void;
+  onNext: () => void;
+  onToday: () => void;
+  onPickDay: (day: string) => void;
+  money: (minor: number) => string;
+}) {
+  const [y, m] = month.split("-").map(Number);
+  const firstWeekday = new Date(y, m - 1, 1).getDay(); // 0 = Sunday
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const today = todayISO();
+
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < firstWeekday; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  const label = new Date(y, m - 1, 1).toLocaleString("en", { month: "long", year: "numeric" });
+  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+  return (
+    <section className="mx-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-[#f1e3df] bg-white/90 shadow-[0_8px_24px_-12px_rgba(46,49,80,0.15)]">
+      <div className="flex items-center justify-between gap-3 bg-[#9ba0c8] px-4 py-3 text-white">
+        <button onClick={onPrev} className="rounded-full px-3 py-1 hover:bg-white/20" aria-label="Previous month">
+          ‹
+        </button>
+        <div className="text-center">
+          <p className="font-serif text-xl">{label}</p>
+          <p className="text-[11px] uppercase tracking-[0.25em] text-white/80">Pick a day to see its transactions</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={onToday} className="rounded-full bg-white/20 px-3 py-1 text-xs hover:bg-white/30">
+            Today
+          </button>
+          <button onClick={onNext} className="rounded-full px-3 py-1 hover:bg-white/20" aria-label="Next month">
+            ›
+          </button>
+        </div>
+      </div>
+
+      <div className="p-3 sm:p-4">
+        <div className="grid grid-cols-7 pb-2 text-center text-[11px] uppercase tracking-wider text-[#8a6f6a]">
+          {weekdays.map((w) => (
+            <div key={w}>{w}</div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1 sm:gap-2">
+          {cells.map((d, i) => {
+            if (d === null) return <div key={`b${i}`} />;
+            const day = `${y}-${pad(m)}-${pad(d)}`;
+            const totals = dayTotals[day];
+            const isSelected = selectedDay === day;
+            const isToday = day === today;
+            return (
+              <button
+                key={day}
+                onClick={() => onPickDay(day)}
+                title={totals ? `In ${money(totals.income)} · Out ${money(totals.expense)}` : "No transactions"}
+                aria-pressed={isSelected}
+                className={`flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border text-sm transition ${
+                  isSelected
+                    ? "border-[#2e3150] bg-[#2e3150] text-white"
+                    : isToday
+                      ? "border-[#9ba0c8] bg-[#eef0fa] text-[#2e3150]"
+                      : "border-transparent bg-white hover:border-[#ebcfc8] hover:bg-[#fdf7f6] text-[#2e3150]"
+                }`}
+              >
+                <span className="font-medium">{d}</span>
+                <span className="flex h-1.5 gap-1">
+                  {totals && totals.income > 0 && <span className="h-1.5 w-1.5 rounded-full bg-[#7fa493]" />}
+                  {totals && totals.expense > 0 && <span className="h-1.5 w-1.5 rounded-full bg-[#d98f83]" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-3 flex justify-center gap-4 text-[11px] text-[#6f5f5c]">
+          <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-[#7fa493]" /> Income</span>
+          <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-[#d98f83]" /> Expense</span>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -573,7 +751,7 @@ function SpendingChart({
           <p className="font-serif text-2xl text-[#2e3150]">{money(total)}</p>
         </div>
       </div>
-      <ul className="space-y-2.5">
+      <ul className="max-h-64 space-y-2.5 overflow-y-auto pr-1">
         {entries.map(([cat, amount], i) => (
           <li key={cat} className="flex items-center justify-between gap-3 text-sm">
             <span className="flex items-center gap-2 text-[#2e3150]">
@@ -592,23 +770,58 @@ function SpendingChart({
 
 function TransactionForm({
   currency,
+  date,
+  onDate,
+  categories,
   onAdd,
+  onCreateCategory,
 }: {
   currency: string;
+  date: string;
+  onDate: (d: string) => void;
+  categories: { income: string[]; expense: string[] };
   onAdd: (t: Omit<Transaction, "id">) => Promise<void>;
+  onCreateCategory: (kind: TxType, name: string) => Promise<void>;
 }) {
   const [type, setType] = useState<TxType>("expense");
-  const categories = type === "expense" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+  const list = type === "expense" ? categories.expense : categories.income;
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [newCategory, setNewCategory] = useState("");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [date, setDate] = useState(todayISO);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   function changeType(next: TxType) {
     setType(next);
     setCategory(next === "expense" ? EXPENSE_CATEGORIES[0] : INCOME_CATEGORIES[0]);
+    setNewCategory("");
+  }
+
+  // The "Other" box: add a new category, or pick an existing one with the same name.
+  async function addNewCategory() {
+    const name = newCategory.trim();
+    if (!name) {
+      setError("Type a name for the new category.");
+      return;
+    }
+    const existing = list.find((c) => c.toLowerCase() === name.toLowerCase());
+    setError(null);
+    if (existing) {
+      setCategory(existing);
+      setNewCategory("");
+      return;
+    }
+    setBusy(true);
+    try {
+      await onCreateCategory(type, name);
+      setCategory(name);
+      setNewCategory("");
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function submit(e: FormEvent) {
@@ -620,6 +833,10 @@ function TransactionForm({
     }
     if (!date) {
       setError("Pick a date.");
+      return;
+    }
+    if (category === OTHER && newCategory.trim()) {
+      setError("Click Add next to the new category name first.");
       return;
     }
     setError(null);
@@ -666,17 +883,42 @@ function TransactionForm({
           </label>
           <label className="space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
             Date
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`${input} normal-case tracking-normal`} />
+            <input type="date" value={date} onChange={(e) => onDate(e.target.value)} className={`${input} normal-case tracking-normal`} />
           </label>
         </div>
         <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
           Category
           <select value={category} onChange={(e) => setCategory(e.target.value)} className={`${input} normal-case tracking-normal`}>
-            {categories.map((c) => (
+            {list.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
           </select>
         </label>
+
+        {category === OTHER && (
+          <div className="space-y-2 rounded-xl border border-dashed border-[#9ba0c8] bg-[#f5f6fc] p-3">
+            <p className="text-xs text-[#6f5f5c]">Add your own category</p>
+            <div className="flex gap-2">
+              <input
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value)}
+                maxLength={40}
+                placeholder="e.g. Pets, Charity, Side project"
+                className={`${input} normal-case tracking-normal`}
+                aria-label="New category name"
+              />
+              <button
+                type="button"
+                onClick={addNewCategory}
+                disabled={busy}
+                className="shrink-0 rounded-lg bg-[#9ba0c8] px-3 text-sm font-medium text-white hover:bg-[#7e85b5] disabled:opacity-60"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+        )}
+
         <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
           Note (optional)
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} className={`${input} normal-case tracking-normal`} />
@@ -696,12 +938,14 @@ function TransactionForm({
 
 function BudgetPanel({
   currency,
+  categories,
   budgets,
   spent,
   money,
   onSet,
 }: {
   currency: string;
+  categories: string[];
   budgets: Record<string, number>;
   spent: Record<string, number>;
   money: (minor: number) => string;
@@ -710,9 +954,9 @@ function BudgetPanel({
   return (
     <Card title={`Monthly budgets · ${currency}`}>
       <p className="mb-4 text-center text-xs text-[#8a6f6a]">Set a limit per expense category. Leave blank to remove.</p>
-      <div className="overflow-hidden rounded-xl border border-[#f1e3df]">
+      <div className="max-h-[28rem] overflow-auto rounded-xl border border-[#f1e3df]">
         <table className="w-full text-sm">
-          <thead className="bg-[#ebc3bb] text-left text-xs uppercase tracking-wider text-[#4d3f3c]">
+          <thead className="sticky top-0 bg-[#ebc3bb] text-left text-xs uppercase tracking-wider text-[#4d3f3c]">
             <tr>
               <th className="px-4 py-2.5 font-medium">Category</th>
               <th className="px-4 py-2.5 font-medium">Budget</th>
@@ -721,7 +965,7 @@ function BudgetPanel({
             </tr>
           </thead>
           <tbody>
-            {EXPENSE_CATEGORIES.map((c, i) => {
+            {categories.map((c, i) => {
               const limit = budgets[c] ?? 0;
               const used = spent[c] ?? 0;
               const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;

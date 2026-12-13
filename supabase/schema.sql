@@ -39,3 +39,20 @@ create policy "budgets_owner" on public.budgets
   for all to authenticated
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
+
+-- Custom categories the user adds from the "Other" box.
+create table if not exists public.categories (
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  kind text not null check (kind in ('income', 'expense')),
+  name text not null check (char_length(name) between 1 and 40),
+  created_at timestamptz not null default now(),
+  primary key (user_id, kind, name)
+);
+
+alter table public.categories enable row level security;
+
+drop policy if exists "categories_owner" on public.categories;
+create policy "categories_owner" on public.categories
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());

@@ -10,18 +10,40 @@ export type Transaction = {
   date: string; // YYYY-MM-DD
 };
 
+// Built-in categories. "Other" is special: picking it opens a box to add your own category.
 export const EXPENSE_CATEGORIES = [
-  "Food",
+  "Groceries",
+  "Dining out",
   "Rent",
-  "Bills",
+  "Utilities",
+  "Phone & internet",
   "Transport",
+  "Fuel",
   "Shopping",
+  "Clothing",
   "Entertainment",
+  "Subscriptions",
   "Health",
+  "Education",
+  "Travel",
+  "Gifts",
+  "Insurance",
+  "Savings",
   "Other",
 ] as const;
 
-export const INCOME_CATEGORIES = ["Salary", "Freelance", "Gift", "Other"] as const;
+export const INCOME_CATEGORIES = [
+  "Salary",
+  "Freelance",
+  "Bonus",
+  "Investments",
+  "Business",
+  "Gift",
+  "Refund",
+  "Other",
+] as const;
+
+export const OTHER = "Other";
 
 export function monthKey(date: string): string {
   return date.slice(0, 7); // YYYY-MM
