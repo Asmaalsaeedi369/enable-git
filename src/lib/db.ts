@@ -5,15 +5,19 @@ type TxRow = {
   id: string;
   type: TxType;
   amount_cents: number;
+  currency: string;
   category: string;
   note: string;
   date: string;
 };
 
+const COLUMNS = "id,type,amount_cents,currency,category,note,date";
+
 const fromRow = (r: TxRow): Transaction => ({
   id: r.id,
   type: r.type,
-  amount: r.amount_cents,
+  amount: r.amount_cents, // holds minor units of the row's currency
+  currency: r.currency,
   category: r.category,
   note: r.note,
   date: r.date,
@@ -22,7 +26,7 @@ const fromRow = (r: TxRow): Transaction => ({
 export async function fetchTransactions(): Promise<Transaction[]> {
   const { data, error } = await getSupabase()
     .from("transactions")
-    .select("id,type,amount_cents,category,note,date")
+    .select(COLUMNS)
     .order("date", { ascending: false })
     .order("created_at", { ascending: false });
   if (error) throw error;
@@ -35,11 +39,12 @@ export async function insertTransaction(t: Omit<Transaction, "id">): Promise<Tra
     .insert({
       type: t.type,
       amount_cents: t.amount,
+      currency: t.currency,
       category: t.category,
       note: t.note,
       date: t.date,
     })
-    .select("id,type,amount_cents,category,note,date")
+    .select(COLUMNS)
     .single();
   if (error) throw error;
   return fromRow(data as TxRow);
@@ -50,8 +55,12 @@ export async function removeTransaction(id: string): Promise<void> {
   if (error) throw error;
 }
 
-export async function fetchBudgets(): Promise<Record<string, number>> {
-  const { data, error } = await getSupabase().from("budgets").select("category,limit_cents");
+/** Budgets for one currency: category -> monthly limit in that currency's minor units. */
+export async function fetchBudgets(currency: string): Promise<Record<string, number>> {
+  const { data, error } = await getSupabase()
+    .from("budgets")
+    .select("category,limit_cents")
+    .eq("currency", currency);
   if (error) throw error;
   const out: Record<string, number> = {};
   for (const row of data as { category: string; limit_cents: number }[]) {
@@ -60,20 +69,24 @@ export async function fetchBudgets(): Promise<Record<string, number>> {
   return out;
 }
 
-export async function saveBudget(category: string, limitCents: number): Promise<void> {
+export async function saveBudget(currency: string, category: string, limitMinor: number): Promise<void> {
   const sb = getSupabase();
-  if (limitCents > 0) {
+  if (limitMinor > 0) {
     // user_id defaults to auth.uid() on insert, so the owner is set by the database.
     const { error } = await sb
       .from("budgets")
-      .upsert({ category, limit_cents: limitCents }, { onConflict: "user_id,category" });
+      .upsert(
+        { currency, category, limit_cents: limitMinor },
+        { onConflict: "user_id,currency,category" },
+      );
     if (error) throw error;
   } else {
-    const { error } = await sb.from("budgets").delete().eq("category", category);
+    const { error } = await sb.from("budgets").delete().eq("currency", currency).eq("category", category);
     if (error) throw error;
   }
 }
 
+/** Deletes every transaction and budget the signed-in user owns. */
 export async function removeAllData(): Promise<void> {
   const sb = getSupabase();
   const tx = await sb.from("transactions").delete().not("id", "is", null);

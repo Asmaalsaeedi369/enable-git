@@ -8,12 +8,10 @@ import {
   Transaction,
   TxType,
   currentMonth,
-  formatMoney,
   monthKey,
-  FILS_PER_KWD,
-  toCents,
   todayISO,
 } from "@/lib/budget";
+import { CURRENCIES, DEFAULT_CURRENCY, fractionStep, formatMoney, minorToInput, toMinor } from "@/lib/currency";
 import {
   fetchBudgets,
   fetchTransactions,
@@ -23,6 +21,7 @@ import {
   saveBudget,
 } from "@/lib/db";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase";
+import { passwordChecks, PASSWORD_RULES, passwordIsValid } from "@/lib/password";
 
 // Palette inspired by a soft blush / dusty periwinkle budget template.
 const CHART_COLORS = ["#9ba0c8", "#e8b4a9", "#c7cbe6", "#d98f83", "#7e85b5", "#f1d3cb", "#a9b8a6", "#d8cde8"];
@@ -78,6 +77,27 @@ function AuthGate() {
   return <Dashboard email={session.user.email ?? ""} />;
 }
 
+/* ---------- Sign in / sign up ---------- */
+
+function GoogleIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4">
+      <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z" />
+      <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.5 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1C3.4 21.4 7.4 24 12 24z" />
+      <path fill="#FBBC05" d="M5.4 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.6.4-2.4V6.5H1.4C.5 8.2 0 10 0 12s.5 3.8 1.4 5.5l4-3.1z" />
+      <path fill="#EA4335" d="M12 4.8c1.7 0 3.3.6 4.5 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.4 0 3.4 2.6 1.4 6.5l4 3.1C6.3 6.9 8.9 4.8 12 4.8z" />
+    </svg>
+  );
+}
+
+function AppleIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor">
+      <path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.9-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.3 1.2 9.7.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.1-1.2 2.9-2.4.9-1.3 1.3-2.6 1.3-2.7-.1 0-2.6-1-2.6-3.9zM14 5.3c.7-.8 1.1-1.9 1-3-1 .0-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.6 2.8-1.4z" />
+    </svg>
+  );
+}
+
 function AuthForm() {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
@@ -86,8 +106,15 @@ function AuthForm() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
+  const checks = passwordChecks(password);
+  const signupBlocked = mode === "signup" && !passwordIsValid(password);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (signupBlocked) {
+      setError("Your password does not meet all the requirements yet.");
+      return;
+    }
     setError(null);
     setInfo(null);
     setBusy(true);
@@ -108,11 +135,21 @@ function AuthForm() {
     }
   }
 
+  async function oauth(provider: "google" | "apple") {
+    setError(null);
+    setInfo(null);
+    const { error } = await getSupabase().auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) setError(messageOf(error));
+  }
+
   const input =
     "w-full rounded-lg border border-[#ebcfc8] bg-white px-3 py-2.5 text-sm text-[#2e3150] outline-none focus:border-[#9ba0c8] focus:ring-2 focus:ring-[#c7cbe6]";
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-md items-center px-4">
+    <div className="mx-auto flex min-h-screen max-w-md items-center px-4 py-10">
       <div className="w-full space-y-6 rounded-2xl border border-[#f1e3df] bg-white/90 p-8 shadow-[0_8px_24px_-12px_rgba(46,49,80,0.15)]">
         <div className="text-center">
           <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">Personal finance</p>
@@ -132,6 +169,28 @@ function AuthForm() {
             </button>
           ))}
         </div>
+
+        <div className="grid gap-2">
+          <button
+            type="button"
+            onClick={() => oauth("google")}
+            className="flex w-full items-center justify-center gap-3 rounded-full border border-[#ebcfc8] bg-white px-4 py-2.5 text-sm text-[#2e3150] transition hover:bg-[#fdf7f6]"
+          >
+            <GoogleIcon /> Continue with Google
+          </button>
+          <button
+            type="button"
+            onClick={() => oauth("apple")}
+            className="flex w-full items-center justify-center gap-3 rounded-full bg-black px-4 py-2.5 text-sm text-white transition hover:bg-[#222]"
+          >
+            <AppleIcon /> Continue with Apple
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3 text-xs uppercase tracking-widest text-[#b0a09c]">
+          <span className="h-px flex-1 bg-[#f1e3df]" /> or with email <span className="h-px flex-1 bg-[#f1e3df]" />
+        </div>
+
         <form onSubmit={submit} className="space-y-4">
           <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
             Email
@@ -142,19 +201,32 @@ function AuthForm() {
             <input
               type="password"
               required
-              minLength={6}
               autoComplete={mode === "signin" ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className={`${input} normal-case tracking-normal`}
             />
           </label>
+
+          {mode === "signup" && (
+            <ul className="space-y-1 rounded-lg bg-[#fdf7f6] p-3 text-xs" aria-label="Password requirements">
+              {PASSWORD_RULES.map((rule) => {
+                const ok = checks[rule.key];
+                return (
+                  <li key={rule.key} className={ok ? "text-[#5c7f6b]" : "text-[#8a6f6a]"}>
+                    {ok ? "✓" : "•"} {rule.label}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
           {error && <p className="text-sm text-[#b4574d]">{error}</p>}
           {info && <p className="text-sm text-[#5c7f6b]">{info}</p>}
           <button
             type="submit"
-            disabled={busy}
-            className="w-full rounded-full bg-[#2e3150] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#434870] disabled:opacity-60"
+            disabled={busy || signupBlocked}
+            className="w-full rounded-full bg-[#2e3150] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#434870] disabled:opacity-50"
           >
             {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
           </button>
@@ -164,27 +236,37 @@ function AuthForm() {
   );
 }
 
+/* ---------- Dashboard ---------- */
+
 function Dashboard({ email }: { email: string }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [budgets, setBudgets] = useState<Record<string, number>>({});
+  const [currency, setCurrency] = useState<string>(DEFAULT_CURRENCY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [month, setMonth] = useState<string>(currentMonth);
 
+  // Transactions are loaded once (all currencies); budgets reload when the currency changes.
   useEffect(() => {
     let active = true;
-    Promise.all([fetchTransactions(), fetchBudgets()])
-      .then(([tx, b]) => {
-        if (!active) return;
-        setTransactions(tx);
-        setBudgets(b);
-      })
+    fetchTransactions()
+      .then((tx) => active && setTransactions(tx))
       .catch((e) => active && setError(messageOf(e)))
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchBudgets(currency)
+      .then((b) => active && setBudgets(b))
+      .catch((e) => active && setError(messageOf(e)));
+    return () => {
+      active = false;
+    };
+  }, [currency]);
 
   // Run a database write; surface errors instead of silently failing.
   async function attempt(action: () => Promise<void>) {
@@ -196,10 +278,10 @@ function Dashboard({ email }: { email: string }) {
     }
   }
 
-  const monthTx = useMemo(
-    () => transactions.filter((t) => monthKey(t.date) === month),
-    [transactions, month],
-  );
+  // Each currency is its own ledger: only this currency's transactions are shown and totalled.
+  const ledger = useMemo(() => transactions.filter((t) => t.currency === currency), [transactions, currency]);
+
+  const monthTx = useMemo(() => ledger.filter((t) => monthKey(t.date) === month), [ledger, month]);
 
   const totals = useMemo(() => {
     let income = 0;
@@ -216,9 +298,9 @@ function Dashboard({ email }: { email: string }) {
   }, [monthTx]);
 
   const months = useMemo(() => {
-    const set = new Set<string>([currentMonth(), ...transactions.map((t) => monthKey(t.date))]);
+    const set = new Set<string>([currentMonth(), ...ledger.map((t) => monthKey(t.date))]);
     return [...set].sort().reverse();
-  }, [transactions]);
+  }, [ledger]);
 
   const visibleTx = useMemo(
     () => [...monthTx].sort((a, b) => (a.date < b.date ? 1 : -1)),
@@ -239,12 +321,12 @@ function Dashboard({ email }: { email: string }) {
     });
   }
 
-  function setBudget(category: string, limitCents: number) {
+  function setBudget(category: string, limitMinor: number) {
     return attempt(async () => {
-      await saveBudget(category, limitCents);
+      await saveBudget(currency, category, limitMinor);
       setBudgets((prev) => {
         const next = { ...prev };
-        if (limitCents > 0) next[category] = limitCents;
+        if (limitMinor > 0) next[category] = limitMinor;
         else delete next[category];
         return next;
       });
@@ -252,7 +334,7 @@ function Dashboard({ email }: { email: string }) {
   }
 
   function clearAll() {
-    if (!window.confirm("Delete all transactions and budgets? This cannot be undone.")) return;
+    if (!window.confirm("Delete all transactions and budgets in every currency? This cannot be undone.")) return;
     return attempt(async () => {
       await removeAllData();
       setTransactions([]);
@@ -264,6 +346,7 @@ function Dashboard({ email }: { email: string }) {
     await getSupabase().auth.signOut();
   }
 
+  const money = (minor: number) => formatMoney(minor, currency);
   const savingsRate = totals.income > 0 ? Math.round((totals.balance / totals.income) * 100) : null;
 
   return (
@@ -287,8 +370,22 @@ function Dashboard({ email }: { email: string }) {
         </div>
       )}
 
-      {/* Month picker */}
-      <div className="flex justify-center">
+      {/* Currency + month pickers */}
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <label className="flex items-center gap-3 rounded-full border border-[#ebcfc8] bg-white/70 px-4 py-2 text-sm shadow-sm">
+          <span className="text-[#6f5f5c]">Currency</span>
+          <select
+            value={currency}
+            onChange={(e) => setCurrency(e.target.value)}
+            className="bg-transparent font-medium text-[#2e3150] outline-none"
+          >
+            {CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code} · {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="flex items-center gap-3 rounded-full border border-[#ebcfc8] bg-white/70 px-4 py-2 text-sm shadow-sm">
           <span className="text-[#6f5f5c]">Month</span>
           <select
@@ -309,11 +406,11 @@ function Dashboard({ email }: { email: string }) {
         <>
           {/* Summary tiles */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Stat label="Income" value={formatMoney(totals.income)} accent="#9ba0c8" />
-            <Stat label="Expenses" value={formatMoney(totals.expense)} accent="#e8b4a9" />
+            <Stat label="Income" value={money(totals.income)} accent="#9ba0c8" />
+            <Stat label="Expenses" value={money(totals.expense)} accent="#e8b4a9" />
             <Stat
               label={savingsRate === null ? "Balance" : `Balance · ${savingsRate}% saved`}
-              value={formatMoney(totals.balance)}
+              value={money(totals.balance)}
               accent={totals.balance >= 0 ? "#a9b8a6" : "#d98f83"}
             />
           </section>
@@ -321,18 +418,24 @@ function Dashboard({ email }: { email: string }) {
           {/* Chart + add form */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <Card title="Spending by category" className="lg:col-span-2">
-              <SpendingChart byCategory={totals.byCategory} total={totals.expense} />
+              <SpendingChart byCategory={totals.byCategory} total={totals.expense} money={money} />
             </Card>
-            <TransactionForm onAdd={addTransaction} />
+            <TransactionForm currency={currency} onAdd={addTransaction} />
           </div>
 
           {/* Budgets */}
-          <BudgetPanel budgets={budgets} spent={totals.byCategory} onSet={setBudget} />
+          <BudgetPanel
+            currency={currency}
+            budgets={budgets}
+            spent={totals.byCategory}
+            money={money}
+            onSet={setBudget}
+          />
 
           {/* Transactions */}
-          <Card title={`Transactions · ${month}`}>
+          <Card title={`Transactions · ${currency} · ${month}`}>
             {visibleTx.length === 0 ? (
-              <p className="py-6 text-center text-sm text-[#8a6f6a]">No transactions this month yet.</p>
+              <p className="py-6 text-center text-sm text-[#8a6f6a]">No {currency} transactions this month yet.</p>
             ) : (
               <div className="overflow-hidden rounded-xl border border-[#f1e3df]">
                 <table className="w-full text-sm">
@@ -361,7 +464,7 @@ function Dashboard({ email }: { email: string }) {
                           }`}
                         >
                           {t.type === "income" ? "+" : "−"}
-                          {formatMoney(t.amount)}
+                          {money(t.amount)}
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           <button
@@ -422,7 +525,15 @@ function Stat({ label, value, accent }: { label: string; value: string; accent: 
   );
 }
 
-function SpendingChart({ byCategory, total }: { byCategory: Record<string, number>; total: number }) {
+function SpendingChart({
+  byCategory,
+  total,
+  money,
+}: {
+  byCategory: Record<string, number>;
+  total: number;
+  money: (minor: number) => string;
+}) {
   const entries = Object.entries(byCategory).sort((a, b) => b[1] - a[1]);
   if (entries.length === 0 || total === 0) {
     return <p className="py-10 text-center text-sm text-[#8a6f6a]">Add an expense to see your spending breakdown.</p>;
@@ -459,7 +570,7 @@ function SpendingChart({ byCategory, total }: { byCategory: Record<string, numbe
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <p className="text-xs uppercase tracking-widest text-[#8a6f6a]">Spent</p>
-          <p className="font-serif text-2xl text-[#2e3150]">{formatMoney(total)}</p>
+          <p className="font-serif text-2xl text-[#2e3150]">{money(total)}</p>
         </div>
       </div>
       <ul className="space-y-2.5">
@@ -470,7 +581,7 @@ function SpendingChart({ byCategory, total }: { byCategory: Record<string, numbe
               {cat}
             </span>
             <span className="text-[#6f5f5c]">
-              {formatMoney(amount)} <span className="text-[#b0a09c]">· {Math.round((amount / total) * 100)}%</span>
+              {money(amount)} <span className="text-[#b0a09c]">· {Math.round((amount / total) * 100)}%</span>
             </span>
           </li>
         ))}
@@ -479,7 +590,13 @@ function SpendingChart({ byCategory, total }: { byCategory: Record<string, numbe
   );
 }
 
-function TransactionForm({ onAdd }: { onAdd: (t: Omit<Transaction, "id">) => Promise<void> }) {
+function TransactionForm({
+  currency,
+  onAdd,
+}: {
+  currency: string;
+  onAdd: (t: Omit<Transaction, "id">) => Promise<void>;
+}) {
   const [type, setType] = useState<TxType>("expense");
   const categories = type === "expense" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
@@ -496,8 +613,8 @@ function TransactionForm({ onAdd }: { onAdd: (t: Omit<Transaction, "id">) => Pro
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const cents = toCents(amount);
-    if (cents <= 0) {
+    const minor = toMinor(amount, currency);
+    if (minor <= 0) {
       setError("Enter an amount greater than 0.");
       return;
     }
@@ -507,7 +624,7 @@ function TransactionForm({ onAdd }: { onAdd: (t: Omit<Transaction, "id">) => Pro
     }
     setError(null);
     setBusy(true);
-    await onAdd({ type, amount: cents, category, note: note.trim(), date });
+    await onAdd({ type, amount: minor, currency, category, note: note.trim(), date });
     setBusy(false);
     setAmount("");
     setNote("");
@@ -535,16 +652,16 @@ function TransactionForm({ onAdd }: { onAdd: (t: Omit<Transaction, "id">) => Pro
         </div>
         <div className="grid grid-cols-2 gap-3">
           <label className="space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
-            Amount
+            Amount ({currency})
             <input
               type="number"
               inputMode="decimal"
-              step="0.001"
+              step={fractionStep(currency)}
               min="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className={`${input} normal-case tracking-normal`}
-              placeholder="0.00"
+              placeholder="0"
             />
           </label>
           <label className="space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
@@ -578,16 +695,20 @@ function TransactionForm({ onAdd }: { onAdd: (t: Omit<Transaction, "id">) => Pro
 }
 
 function BudgetPanel({
+  currency,
   budgets,
   spent,
+  money,
   onSet,
 }: {
+  currency: string;
   budgets: Record<string, number>;
   spent: Record<string, number>;
-  onSet: (category: string, limitCents: number) => Promise<void>;
+  money: (minor: number) => string;
+  onSet: (category: string, limitMinor: number) => Promise<void>;
 }) {
   return (
-    <Card title="Monthly budgets">
+    <Card title={`Monthly budgets · ${currency}`}>
       <p className="mb-4 text-center text-xs text-[#8a6f6a]">Set a limit per expense category. Leave blank to remove.</p>
       <div className="overflow-hidden rounded-xl border border-[#f1e3df]">
         <table className="w-full text-sm">
@@ -609,10 +730,15 @@ function BudgetPanel({
                 <tr key={c} className={i % 2 ? "bg-[#fdf7f6]" : "bg-white"}>
                   <td className="px-4 py-2.5 font-medium text-[#2e3150]">{c}</td>
                   <td className="px-4 py-2.5">
-                    <BudgetInput key={limit} limit={limit} onSave={(cents) => onSet(c, cents)} />
+                    <BudgetInput
+                      key={`${currency}-${limit}`}
+                      currency={currency}
+                      limit={limit}
+                      onSave={(minor) => onSet(c, minor)}
+                    />
                   </td>
                   <td className={`whitespace-nowrap px-4 py-2.5 text-right ${over ? "font-semibold text-[#b4574d]" : "text-[#6f5f5c]"}`}>
-                    {formatMoney(used)}
+                    {money(used)}
                   </td>
                   <td className="px-4 py-2.5">
                     {limit > 0 ? (
@@ -639,18 +765,26 @@ function BudgetPanel({
   );
 }
 
-function BudgetInput({ limit, onSave }: { limit: number; onSave: (cents: number) => Promise<void> }) {
-  // Parent passes key={limit}, so this draft resets whenever the saved limit changes.
-  const [value, setValue] = useState(limit > 0 ? (limit / FILS_PER_KWD).toFixed(3) : "");
+function BudgetInput({
+  currency,
+  limit,
+  onSave,
+}: {
+  currency: string;
+  limit: number;
+  onSave: (minor: number) => Promise<void>;
+}) {
+  // Parent passes a key that changes with the saved limit or currency, so the draft resets.
+  const [value, setValue] = useState(limit > 0 ? minorToInput(limit, currency) : "");
   return (
     <input
       type="number"
-      step="0.001"
+      step={fractionStep(currency)}
       min="0"
       value={value}
       placeholder="No limit"
       onChange={(e) => setValue(e.target.value)}
-      onBlur={() => onSave(toCents(value))}
+      onBlur={() => onSave(toMinor(value, currency))}
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
       }}
