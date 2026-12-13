@@ -211,19 +211,26 @@ function AuthForm() {
         </div>
 
         <div className="grid gap-2">
+          {/* Google and Apple sign-in are shown but not switched on yet: the providers are not
+              enabled in Supabase (Authentication → Sign In / Providers). Re-enable these buttons
+              once the provider has its client credentials. */}
           <button
             type="button"
+            disabled
             onClick={() => oauth("google")}
-            className="flex w-full items-center justify-center gap-3 rounded-full border border-[#ebcfc8] bg-white px-4 py-2.5 text-sm text-[#2e3150] transition hover:bg-[#fdf7f6]"
+            className="flex w-full items-center justify-center gap-3 rounded-full border border-[#ebcfc8] bg-white px-4 py-2.5 text-sm text-[#2e3150] opacity-60"
           >
             <GoogleIcon /> {t("continueGoogle")}
+            <span className="ms-1 rounded-full bg-[#fbeeeb] px-2 py-0.5 text-[11px] text-[#8a6f6a]">{t("comingSoon")}</span>
           </button>
           <button
             type="button"
+            disabled
             onClick={() => oauth("apple")}
-            className="flex w-full items-center justify-center gap-3 rounded-full bg-black px-4 py-2.5 text-sm text-white transition hover:bg-[#222]"
+            className="flex w-full items-center justify-center gap-3 rounded-full bg-black px-4 py-2.5 text-sm text-white opacity-60"
           >
             <AppleIcon /> {t("continueApple")}
+            <span className="ms-1 rounded-full bg-white/15 px-2 py-0.5 text-[11px] text-white">{t("comingSoon")}</span>
           </button>
         </div>
 

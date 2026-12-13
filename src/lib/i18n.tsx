@@ -160,6 +160,7 @@ const en = {
   navLearn: "Learn & Grow",
   prevQuote: "Previous quote",
   nextQuote: "Next quote",
+  comingSoon: "Coming soon",
 };
 
 type Dict = typeof en;
@@ -313,6 +314,7 @@ const ar: Dict = {
   navLearn: "تعلّم وانمُ",
   prevQuote: "الاقتباس السابق",
   nextQuote: "الاقتباس التالي",
+  comingSoon: "قريبًا",
 };
 
 const DICTS: Record<Lang, Dict> = { en, ar };
