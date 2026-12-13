@@ -148,6 +148,15 @@ const en = {
   kind_other: "Other",
   // Errors
   errGeneric: "Something went wrong.",
+  username: "Username",
+  usernameHint: "3–20 letters, numbers or underscores. Shown in the app.",
+  usernameInvalid: "Username must be 3–20 letters, numbers or underscores.",
+  greeting: "Hello, {name}",
+  welcomeSmart: "Welcome to your smart tracker",
+  booksTitle: "Recommended books",
+  booksHint: "A curated shortlist of widely read finance books. Each link opens the book on Open Library.",
+  bookBy: "by",
+  readOnline: "Find this book",
 };
 
 type Dict = typeof en;
@@ -289,6 +298,15 @@ const ar: Dict = {
   kind_business: "مشروع تجاري",
   kind_other: "أخرى",
   errGeneric: "حدث خطأ ما.",
+  username: "اسم المستخدم",
+  usernameHint: "من 3 إلى 20 حرفًا أو رقمًا أو شرطة سفلية. يظهر داخل التطبيق.",
+  usernameInvalid: "يجب أن يتكون اسم المستخدم من 3 إلى 20 حرفًا أو رقمًا أو شرطة سفلية.",
+  greeting: "مرحبًا، {name}",
+  welcomeSmart: "مرحبًا بك في متتبعك الذكي",
+  booksTitle: "كتب موصى بها",
+  booksHint: "قائمة مختارة من كتب مالية واسعة الانتشار. كل رابط يفتح الكتاب على Open Library.",
+  bookBy: "تأليف",
+  readOnline: "ابحث عن الكتاب",
 };
 
 const DICTS: Record<Lang, Dict> = { en, ar };

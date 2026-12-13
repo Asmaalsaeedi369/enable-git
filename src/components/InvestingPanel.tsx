@@ -10,7 +10,7 @@ import {
   updateInvestmentValue,
   type Investment,
 } from "@/lib/db";
-import { IDEAS, VIDEOS } from "@/lib/content";
+import { BOOKS, IDEAS, VIDEOS } from "@/lib/content";
 import { todayISO } from "@/lib/budget";
 
 const KINDS = ["stock", "etf", "fund", "bond", "gold", "realestate", "crypto", "savings", "business", "other"] as const;
@@ -174,6 +174,31 @@ export function InvestingPanel({ currency, money }: { currency: string; money: (
                   <span className="block font-medium text-[#2e3150]">{v.title}</span>
                   <span className="block text-sm text-[#6f5f5c]">{v.note[lang as Lang] ?? v.note.en}</span>
                 </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      {/* Books */}
+      <Card title={t("booksTitle")}>
+        <p className="mb-4 text-center text-xs text-[#8a6f6a]">{t("booksHint")}</p>
+        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {BOOKS.map((b) => (
+            <li key={b.title}>
+              <a
+                href={`https://openlibrary.org/search?q=${encodeURIComponent(b.title)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block h-full rounded-xl border border-[#f1e3df] bg-white p-4 transition hover:border-[#9ba0c8] hover:shadow-sm"
+              >
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="font-serif text-lg text-[#2e3150]">{b.title}</span>
+                  <span className="shrink-0 text-xs text-[#8a6f6a]">{b.year}</span>
+                </span>
+                <span className="block text-sm text-[#6f5f5c]">{t("bookBy")} {b.author}</span>
+                <span className="mt-2 block text-sm text-[#4d3f3c]">{b.summary[lang as Lang] ?? b.summary.en}</span>
+                <span className="mt-2 block text-xs font-medium text-[#7e85b5]">{t("readOnline")} ↗</span>
               </a>
             </li>
           ))}

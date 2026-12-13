@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
-import type { Session } from "@supabase/supabase-js";
+import type { Session, User } from "@supabase/supabase-js";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, OTHER, Transaction, TxType, currentMonth, monthKey, todayISO } from "@/lib/budget";
 import { CURRENCIES, DEFAULT_CURRENCY, fractionStep, formatMoney, minorFactor, minorToInput, toMinor } from "@/lib/currency";
 import {
@@ -77,6 +77,16 @@ function SetupNotice() {
   );
 }
 
+// 3–20 letters (any language), numbers or underscores.
+const USERNAME_RE = /^[\p{L}\p{N}_]{3,20}$/u;
+
+/** The name shown in the app: the chosen username, else the provider name, else the email prefix. */
+function displayName(user: User): string {
+  const m = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const raw = m.username ?? m.full_name ?? m.name ?? (user.email ? user.email.split("@")[0] : "");
+  return String(raw || "friend");
+}
+
 function AuthGate({ loading }: { loading: string }) {
   // undefined = still checking, null = signed out, Session = signed in.
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -90,7 +100,7 @@ function AuthGate({ loading }: { loading: string }) {
 
   if (session === undefined) return <div className="p-16 text-center font-serif text-lg text-[#8a6f6a]">{loading}</div>;
   if (session === null) return <AuthForm />;
-  return <Dashboard email={session.user.email ?? ""} />;
+  return <Dashboard name={displayName(session.user)} />;
 }
 
 /* ---------- Sign in / sign up ---------- */
@@ -117,6 +127,7 @@ function AppleIcon() {
 function AuthForm() {
   const { t } = useI18n();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -128,6 +139,10 @@ function AuthForm() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (mode === "signup" && !USERNAME_RE.test(username.trim())) {
+      setError(t("usernameInvalid"));
+      return;
+    }
     if (signupBlocked) {
       setError(t("passwordNotMet"));
       return;
@@ -141,7 +156,11 @@ function AuthForm() {
         const { error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
       } else {
-        const { data, error } = await sb.auth.signUp({ email, password });
+        const { data, error } = await sb.auth.signUp({
+          email,
+          password,
+          options: { data: { username: username.trim() } },
+        });
         if (error) throw error;
         if (!data.session) setInfo(t("confirmEmail"));
       }
@@ -212,6 +231,20 @@ function AuthForm() {
         </div>
 
         <form onSubmit={submit} className="space-y-4">
+          {mode === "signup" && (
+            <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
+              {t("username")}
+              <input
+                required
+                maxLength={20}
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className={`${input} normal-case tracking-normal`}
+              />
+              <span className="block text-[11px] normal-case tracking-normal text-[#b0a09c]">{t("usernameHint")}</span>
+            </label>
+          )}
           <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
             {t("email")}
             <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={`${input} normal-case tracking-normal`} />
@@ -286,7 +319,7 @@ function QuoteCard() {
 
 type View = "budget" | "investing";
 
-function Dashboard({ email }: { email: string }) {
+function Dashboard({ name }: { name: string }) {
   const { t, lang } = useI18n();
   const [view, setView] = useState<View>("budget");
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -444,7 +477,7 @@ function Dashboard({ email }: { email: string }) {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <LangSwitch />
-          <span className="hidden text-xs text-[#6f5f5c] sm:inline">{email}</span>
+          <span className="hidden text-xs text-[#6f5f5c] sm:inline">{name}</span>
         </div>
         <nav className="flex rounded-full border border-[#ebcfc8] bg-white/70 p-0.5 text-sm">
           {(["budget", "investing"] as const).map((v) => (
@@ -466,7 +499,9 @@ function Dashboard({ email }: { email: string }) {
       <div className="space-y-2 text-center">
         <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">{t("appEyebrow")}</p>
         <h1 className="font-serif text-4xl tracking-tight text-[#2e3150] sm:text-6xl">{t("appTitle")}</h1>
-        <p className="text-sm uppercase tracking-[0.2em] text-[#6f5f5c]">{t("appTagline")}</p>
+        <p className="font-serif text-2xl text-[#2e3150]">{t("greeting", { name })}</p>
+        <p className="text-sm text-[#6f5f5c]">{t("welcomeSmart")}</p>
+        <p className="text-xs uppercase tracking-[0.2em] text-[#8a6f6a]">{t("appTagline")}</p>
       </div>
 
       <QuoteCard />

@@ -264,3 +264,133 @@ export const CATEGORY_AR: Record<string, string> = {
   Gift: "هدية",
   Refund: "استرداد",
 };
+
+/* ---------- Recommended finance books ---------- */
+
+export type Book = {
+  title: string;
+  author: string;
+  year: number;
+  summary: Record<Lang, string>;
+};
+
+// A curated shortlist of widely read finance books. Not an official ranking.
+export const BOOKS: Book[] = [
+  {
+    title: "The Intelligent Investor",
+    author: "Benjamin Graham",
+    year: 1949,
+    summary: {
+      en: "The classic on value investing and staying disciplined. Warren Buffett has called it the best book on investing.",
+      ar: "الكتاب الكلاسيكي في الاستثمار بالقيمة والالتزام بالانضباط. وصفه وارن بافيت بأنه أفضل كتاب عن الاستثمار.",
+    },
+  },
+  {
+    title: "The Psychology of Money",
+    author: "Morgan Housel",
+    year: 2020,
+    summary: {
+      en: "Short stories on how behaviour, luck and patience shape wealth more than knowledge alone.",
+      ar: "قصص قصيرة عن كيف يشكّل السلوك والحظ والصبر الثروة أكثر من المعرفة وحدها.",
+    },
+  },
+  {
+    title: "A Random Walk Down Wall Street",
+    author: "Burton Malkiel",
+    year: 1973,
+    summary: {
+      en: "Explains why most professional stock pickers struggle to beat the market, and makes the case for index investing.",
+      ar: "يشرح لماذا يواجه معظم محترفي اختيار الأسهم صعوبة في هزيمة السوق، ويدافع عن الاستثمار في المؤشرات.",
+    },
+  },
+  {
+    title: "The Little Book of Common Sense Investing",
+    author: "John C. Bogle",
+    year: 2007,
+    summary: {
+      en: "The founder of Vanguard's case for low-cost index funds held for the long term.",
+      ar: "حجة مؤسس فانغارد لصالح صناديق المؤشرات منخفضة التكلفة والاحتفاظ بها لفترة طويلة.",
+    },
+  },
+  {
+    title: "One Up On Wall Street",
+    author: "Peter Lynch",
+    year: 1989,
+    summary: {
+      en: "Shows how everyday observation can give an investor an edge when researching companies.",
+      ar: "يوضح كيف يمكن للملاحظة اليومية أن تمنح المستثمر ميزة عند دراسة الشركات.",
+    },
+  },
+  {
+    title: "Common Stocks and Uncommon Profits",
+    author: "Philip Fisher",
+    year: 1958,
+    summary: {
+      en: "A foundational guide to spotting high-quality growth companies and holding them for a long time.",
+      ar: "دليل أساسي لاكتشاف الشركات النامية عالية الجودة والاحتفاظ بأسهمها لفترة طويلة.",
+    },
+  },
+  {
+    title: "The Simple Path to Wealth",
+    author: "JL Collins",
+    year: 2016,
+    summary: {
+      en: "A plain-language plan: spend less than you earn, invest in low-cost index funds, and stay the course.",
+      ar: "خطة بلغة بسيطة: أنفق أقل مما تكسب، واستثمر في صناديق المؤشرات منخفضة التكلفة، واستمر على النهج.",
+    },
+  },
+  {
+    title: "The Millionaire Next Door",
+    author: "Thomas J. Stanley & William D. Danko",
+    year: 1996,
+    summary: {
+      en: "Research on the habits of wealthy households: modest lifestyles, steady saving and living below their means.",
+      ar: "أبحاث عن عادات الأسر الثرية: نمط حياة متواضع، وادخار ثابت، والعيش أقل من الدخل.",
+    },
+  },
+  {
+    title: "The Richest Man in Babylon",
+    author: "George S. Clason",
+    year: 1926,
+    summary: {
+      en: "Parables that teach the basics of saving, paying yourself first and making money work for you.",
+      ar: "حكايات تعلّم أساسيات الادخار، والبدء بالادخار لنفسك أولًا، وجعل المال يعمل لصالحك.",
+    },
+  },
+  {
+    title: "Rich Dad Poor Dad",
+    author: "Robert T. Kiyosaki",
+    year: 1997,
+    summary: {
+      en: "Popular introduction to assets versus liabilities and financial mindset. Some of its advice is debated, so read it critically.",
+      ar: "مقدمة شعبية للفرق بين الأصول والخصوم وللعقلية المالية. بعض نصائحه محل جدل، فاقرأه بعين ناقدة.",
+    },
+  },
+  {
+    title: "I Will Teach You to Be Rich",
+    author: "Ramit Sethi",
+    year: 2009,
+    summary: {
+      en: "A practical six-week plan that automates saving, investing and spending on what you value.",
+      ar: "خطة عملية من ستة أسابيع تؤتمت الادخار والاستثمار والإنفاق على ما تقدّره.",
+    },
+  },
+  {
+    title: "The Little Book That Still Beats the Market",
+    author: "Joel Greenblatt",
+    year: 2005,
+    summary: {
+      en: "A simple formula that ranks companies by earnings yield and return on capital, explained for beginners.",
+      ar: "معادلة بسيطة تصنّف الشركات حسب عائد الأرباح والعائد على رأس المال، مشروحة للمبتدئين.",
+    },
+  },
+  {
+    title: "Security Analysis",
+    author: "Benjamin Graham & David Dodd",
+    year: 1934,
+    summary: {
+      en: "The original, more technical text on analysing securities. Heavier reading, best after the basics.",
+      ar: "النص الأصلي الأكثر تقنية في تحليل الأوراق المالية. قراءة أثقل، ومناسبة بعد إتقان الأساسيات.",
+    },
+  },
+];
