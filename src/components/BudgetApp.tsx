@@ -608,65 +608,56 @@ function Calendar({
   const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
   return (
-    <section className="mx-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-[#f1e3df] bg-white/90 shadow-[0_8px_24px_-12px_rgba(46,49,80,0.15)]">
-      <div className="flex items-center justify-between gap-3 bg-[#9ba0c8] px-4 py-3 text-white">
-        <button onClick={onPrev} className="rounded-full px-3 py-1 hover:bg-white/20" aria-label="Previous month">
+    <section className="mx-auto w-full max-w-xs rounded-2xl border border-[#f1e3df] bg-white/90 p-3 shadow-sm">
+      <div className="mb-2 flex items-center justify-between">
+        <button onClick={onPrev} className="h-7 w-7 rounded-full text-[#6f5f5c] hover:bg-[#fbeeeb]" aria-label="Previous month">
           ‹
         </button>
-        <div className="text-center">
-          <p className="font-serif text-xl">{label}</p>
-          <p className="text-[11px] uppercase tracking-[0.25em] text-white/80">Pick a day to see its transactions</p>
-        </div>
         <div className="flex items-center gap-2">
-          <button onClick={onToday} className="rounded-full bg-white/20 px-3 py-1 text-xs hover:bg-white/30">
+          <p className="text-sm font-medium text-[#2e3150]">{label}</p>
+          <button onClick={onToday} className="rounded-full bg-[#fbeeeb] px-2 py-0.5 text-[11px] text-[#6f5f5c] hover:bg-[#f7ddd6]">
             Today
           </button>
-          <button onClick={onNext} className="rounded-full px-3 py-1 hover:bg-white/20" aria-label="Next month">
-            ›
-          </button>
         </div>
+        <button onClick={onNext} className="h-7 w-7 rounded-full text-[#6f5f5c] hover:bg-[#fbeeeb]" aria-label="Next month">
+          ›
+        </button>
       </div>
 
-      <div className="p-3 sm:p-4">
-        <div className="grid grid-cols-7 pb-2 text-center text-[11px] uppercase tracking-wider text-[#8a6f6a]">
-          {weekdays.map((w) => (
-            <div key={w}>{w}</div>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 gap-1 sm:gap-2">
-          {cells.map((d, i) => {
-            if (d === null) return <div key={`b${i}`} />;
-            const day = `${y}-${pad(m)}-${pad(d)}`;
-            const totals = dayTotals[day];
-            const isSelected = selectedDay === day;
-            const isToday = day === today;
-            return (
-              <button
-                key={day}
-                onClick={() => onPickDay(day)}
-                title={totals ? `In ${money(totals.income)} · Out ${money(totals.expense)}` : "No transactions"}
-                aria-pressed={isSelected}
-                className={`flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border text-sm transition ${
-                  isSelected
-                    ? "border-[#2e3150] bg-[#2e3150] text-white"
-                    : isToday
-                      ? "border-[#9ba0c8] bg-[#eef0fa] text-[#2e3150]"
-                      : "border-transparent bg-white hover:border-[#ebcfc8] hover:bg-[#fdf7f6] text-[#2e3150]"
-                }`}
-              >
-                <span className="font-medium">{d}</span>
-                <span className="flex h-1.5 gap-1">
-                  {totals && totals.income > 0 && <span className="h-1.5 w-1.5 rounded-full bg-[#7fa493]" />}
-                  {totals && totals.expense > 0 && <span className="h-1.5 w-1.5 rounded-full bg-[#d98f83]" />}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="mt-3 flex justify-center gap-4 text-[11px] text-[#6f5f5c]">
-          <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-[#7fa493]" /> Income</span>
-          <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-[#d98f83]" /> Expense</span>
-        </div>
+      <div className="grid grid-cols-7 pb-1 text-center text-[10px] uppercase tracking-wide text-[#8a6f6a]">
+        {weekdays.map((w) => (
+          <div key={w}>{w.charAt(0)}</div>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-0.5">
+        {cells.map((d, i) => {
+          if (d === null) return <div key={`b${i}`} />;
+          const day = `${y}-${pad(m)}-${pad(d)}`;
+          const totals = dayTotals[day];
+          const isSelected = selectedDay === day;
+          const isToday = day === today;
+          return (
+            <button
+              key={day}
+              onClick={() => onPickDay(day)}
+              title={totals ? `In ${money(totals.income)} · Out ${money(totals.expense)}` : "No transactions"}
+              aria-pressed={isSelected}
+              className={`flex h-8 flex-col items-center justify-center rounded-md text-xs transition ${
+                isSelected
+                  ? "bg-[#2e3150] text-white"
+                  : isToday
+                    ? "bg-[#eef0fa] font-semibold text-[#2e3150]"
+                    : "text-[#2e3150] hover:bg-[#fdf7f6]"
+              }`}
+            >
+              <span>{d}</span>
+              <span className="flex h-1 gap-0.5">
+                {totals && totals.income > 0 && <span className="h-1 w-1 rounded-full bg-[#7fa493]" />}
+                {totals && totals.expense > 0 && <span className="h-1 w-1 rounded-full bg-[#d98f83]" />}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </section>
   );
