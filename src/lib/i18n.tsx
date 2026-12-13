@@ -158,6 +158,8 @@ const en = {
   bookBy: "by",
   readOnline: "Find this book",
   navLearn: "Learn & Grow",
+  prevQuote: "Previous quote",
+  nextQuote: "Next quote",
 };
 
 type Dict = typeof en;
@@ -309,6 +311,8 @@ const ar: Dict = {
   bookBy: "تأليف",
   readOnline: "ابحث عن الكتاب",
   navLearn: "تعلّم وانمُ",
+  prevQuote: "الاقتباس السابق",
+  nextQuote: "الاقتباس التالي",
 };
 
 const DICTS: Record<Lang, Dict> = { en, ar };

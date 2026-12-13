@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, OTHER, Transaction, TxType, currentMonth, monthKey, todayISO } from "@/lib/budget";
 import { CURRENCIES, DEFAULT_CURRENCY, fractionStep, formatMoney, minorFactor, minorToInput, toMinor } from "@/lib/currency";
@@ -292,10 +292,46 @@ function AuthForm() {
 
 /* ---------- Quote ---------- */
 
+// Each quote stays for a random time between 10 and 30 seconds, then the next one appears.
+const QUOTE_MIN_MS = 10_000;
+const QUOTE_MAX_MS = 30_000;
+
+function randomQuoteIndex(exclude?: number): number {
+  let i = Math.floor(Math.random() * QUOTES.length);
+  if (exclude !== undefined && QUOTES.length > 1) {
+    while (i === exclude) i = Math.floor(Math.random() * QUOTES.length);
+  }
+  return i;
+}
+
 function QuoteCard() {
   const { t, lang } = useI18n();
-  const [index, setIndex] = useState(() => Math.floor(Math.random() * QUOTES.length));
-  const q = QUOTES[index];
+  // trail: quotes shown so far. pos: the one on screen. Back moves pos; going past the end adds a new quote.
+  const [state, setState] = useState(() => ({ trail: [randomQuoteIndex()], pos: 0 }));
+  const current = state.trail[state.pos];
+  const q = QUOTES[current];
+
+  const advance = useCallback(() => {
+    const candidate = randomQuoteIndex(current);
+    setState((s) =>
+      s.pos < s.trail.length - 1
+        ? { ...s, pos: s.pos + 1 }
+        : { trail: [...s.trail, candidate], pos: s.pos + 1 },
+    );
+  }, [current]);
+
+  const back = () => setState((s) => ({ ...s, pos: Math.max(0, s.pos - 1) }));
+
+  // Restart the timer whenever the quote on screen changes (including manual moves).
+  useEffect(() => {
+    const delay = QUOTE_MIN_MS + Math.random() * (QUOTE_MAX_MS - QUOTE_MIN_MS);
+    const id = window.setTimeout(advance, delay);
+    return () => window.clearTimeout(id);
+  }, [state.pos, advance]);
+
+  const arrow =
+    "flex h-9 w-9 items-center justify-center rounded-full border border-[#ebcfc8] bg-white/80 text-lg leading-none text-[#6f5f5c] transition hover:bg-white disabled:opacity-40";
+
   return (
     <section className="relative mx-auto max-w-2xl overflow-hidden rounded-3xl border border-[#f1e3df] bg-gradient-to-br from-white via-[#fdf7f6] to-[#f7e6e1] p-8 text-center shadow-[0_12px_30px_-16px_rgba(46,49,80,0.25)]">
       <span aria-hidden="true" className="pointer-events-none absolute -end-6 -top-8 select-none font-serif text-[9rem] leading-none text-[#9ba0c8]/15">
@@ -306,12 +342,14 @@ function QuoteCard() {
         “{q.text[lang as Lang] ?? q.text.en}”
       </blockquote>
       <p className="mt-4 text-sm text-[#6f5f5c]">— {q.by[lang as Lang] ?? q.by.en}</p>
-      <button
-        onClick={() => setIndex((i) => (i + 1 + Math.floor(Math.random() * (QUOTES.length - 1))) % QUOTES.length)}
-        className="mt-5 rounded-full border border-[#ebcfc8] bg-white/80 px-4 py-1.5 text-xs text-[#6f5f5c] hover:bg-white"
-      >
-        {t("newQuote")}
-      </button>
+      <div className="mt-5 flex items-center justify-center gap-4">
+        <button onClick={back} disabled={state.pos === 0} aria-label={t("prevQuote")} className={arrow}>
+          <span className="inline-block rtl:rotate-180">‹</span>
+        </button>
+        <button onClick={advance} aria-label={t("nextQuote")} className={arrow}>
+          <span className="inline-block rtl:rotate-180">›</span>
+        </button>
+      </div>
     </section>
   );
 }
