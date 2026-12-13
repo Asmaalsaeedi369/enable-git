@@ -10,6 +10,7 @@ import {
   currentMonth,
   formatMoney,
   monthKey,
+  FILS_PER_KWD,
   toCents,
   todayISO,
 } from "@/lib/budget";
@@ -538,7 +539,7 @@ function TransactionForm({ onAdd }: { onAdd: (t: Omit<Transaction, "id">) => Pro
             <input
               type="number"
               inputMode="decimal"
-              step="0.01"
+              step="0.001"
               min="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -640,11 +641,11 @@ function BudgetPanel({
 
 function BudgetInput({ limit, onSave }: { limit: number; onSave: (cents: number) => Promise<void> }) {
   // Parent passes key={limit}, so this draft resets whenever the saved limit changes.
-  const [value, setValue] = useState(limit > 0 ? (limit / 100).toFixed(2) : "");
+  const [value, setValue] = useState(limit > 0 ? (limit / FILS_PER_KWD).toFixed(3) : "");
   return (
     <input
       type="number"
-      step="0.01"
+      step="0.001"
       min="0"
       value={value}
       placeholder="No limit"

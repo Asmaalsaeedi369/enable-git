@@ -3,7 +3,7 @@ export type TxType = "income" | "expense";
 export type Transaction = {
   id: string;
   type: TxType;
-  amount: number; // stored in whole cents to avoid float drift
+  amount: number; // stored in whole fils (1 KWD = 1000 fils) to avoid float drift
   category: string;
   note: string;
   date: string; // YYYY-MM-DD
@@ -22,13 +22,16 @@ export const EXPENSE_CATEGORIES = [
 
 export const INCOME_CATEGORIES = ["Salary", "Freelance", "Gift", "Other"] as const;
 
+// Kuwaiti dinar has 3 decimals: 1 KWD = 1000 fils. All amounts are stored in fils.
+export const FILS_PER_KWD = 1000;
+
 export function toCents(value: string): number {
   const n = Number.parseFloat(value);
-  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+  return Number.isFinite(n) ? Math.round(n * FILS_PER_KWD) : 0;
 }
 
-export function formatMoney(cents: number): string {
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(cents / 100);
+export function formatMoney(fils: number): string {
+  return new Intl.NumberFormat("en-KW", { style: "currency", currency: "KWD" }).format(fils / FILS_PER_KWD);
 }
 
 export function monthKey(date: string): string {
