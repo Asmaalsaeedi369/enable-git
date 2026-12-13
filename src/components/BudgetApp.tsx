@@ -535,13 +535,22 @@ function Dashboard({ name }: { name: string }) {
         </button>
       </header>
 
-      <div className="space-y-2 text-center">
-        <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">{t("appEyebrow")}</p>
-        <h1 className="font-serif text-4xl tracking-tight text-[#2e3150] sm:text-6xl">{t("appTitle")}</h1>
-        <p className="font-serif text-2xl text-[#2e3150]">{t("greeting", { name })}</p>
-        <p className="text-sm text-[#6f5f5c]">{t("welcomeSmart")}</p>
-        <p className="text-xs uppercase tracking-[0.2em] text-[#8a6f6a]">{t("appTagline")}</p>
-      </div>
+      <section className="relative overflow-hidden rounded-3xl border border-[#f1e3df] bg-white/70 px-6 py-12 text-center shadow-[0_12px_30px_-18px_rgba(46,49,80,0.25)] sm:px-12 sm:py-16">
+        <span aria-hidden="true" className="pointer-events-none absolute -start-16 -top-16 h-56 w-56 rounded-full bg-[#c7cbe6]/30 blur-3xl" />
+        <span aria-hidden="true" className="pointer-events-none absolute -bottom-20 -end-10 h-56 w-56 rounded-full bg-[#ebc3bb]/40 blur-3xl" />
+        <div className="relative space-y-5">
+          <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">{t("appEyebrow")}</p>
+          <h1 className="font-serif text-5xl tracking-tight text-[#2e3150] sm:text-7xl">{t("appTitle")}</h1>
+          <div className="mx-auto h-px w-24 bg-gradient-to-r from-transparent via-[#9ba0c8] to-transparent" />
+          <p className="font-serif text-3xl text-[#2e3150] sm:text-4xl">{t("greeting", { name })}</p>
+          <p className="text-base text-[#6f5f5c] sm:text-lg">{t("welcomeSmart")}</p>
+          <p className="pt-2">
+            <span className="inline-block rounded-full border border-[#ebcfc8] bg-[#fbeeeb] px-4 py-1.5 text-[11px] uppercase tracking-[0.25em] text-[#8a6f6a]">
+              {t("appTagline")}
+            </span>
+          </p>
+        </div>
+      </section>
 
       <QuoteCard />
 
