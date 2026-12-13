@@ -18,6 +18,9 @@ import {
   todayISO,
 } from "@/lib/budget";
 
+// Palette inspired by a soft blush / dusty periwinkle budget template.
+const CHART_COLORS = ["#9ba0c8", "#e8b4a9", "#c7cbe6", "#d98f83", "#7e85b5", "#f1d3cb", "#a9b8a6", "#d8cde8"];
+
 const subscribeNoop = () => () => {};
 
 // The tracker only exists in the browser: it reads localStorage and the current date.
@@ -29,7 +32,7 @@ export default function BudgetApp() {
     () => false,
   );
   if (!mounted) {
-    return <div className="p-10 text-center text-zinc-500">Loading your budget…</div>;
+    return <div className="p-16 text-center font-serif text-lg text-[#8a6f6a]">Loading your budget…</div>;
   }
   return <Dashboard />;
 }
@@ -61,6 +64,16 @@ function Dashboard() {
     return { income, expense, balance: income - expense, byCategory };
   }, [monthTx]);
 
+  const months = useMemo(() => {
+    const set = new Set<string>([currentMonth(), ...state.transactions.map((t) => monthKey(t.date))]);
+    return [...set].sort().reverse();
+  }, [state.transactions]);
+
+  const visibleTx = useMemo(
+    () => [...monthTx].sort((a, b) => (a.date < b.date ? 1 : -1)),
+    [monthTx],
+  );
+
   function addTransaction(t: Omit<Transaction, "id">) {
     setState((s) => ({ ...s, transactions: [{ ...t, id: newId() }, ...s.transactions] }));
   }
@@ -84,95 +97,110 @@ function Dashboard() {
     }
   }
 
-  const months = useMemo(() => {
-    const set = new Set<string>([currentMonth(), ...state.transactions.map((t) => monthKey(t.date))]);
-    return [...set].sort().reverse();
-  }, [state.transactions]);
-
-  const visibleTx = useMemo(
-    () => [...monthTx].sort((a, b) => (a.date < b.date ? 1 : -1)),
-    [monthTx],
-  );
+  const savingsRate = totals.income > 0 ? Math.round((totals.balance / totals.income) * 100) : null;
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-8">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Budget Tracker</h1>
-          <p className="text-sm text-zinc-500">Saved in this browser (localStorage).</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <label htmlFor="month" className="text-sm text-zinc-600">Month</label>
+    <div className="mx-auto w-full max-w-6xl space-y-8 px-4 pb-16 pt-10 sm:px-8">
+      {/* Hero */}
+      <header className="space-y-3 text-center">
+        <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">Personal finance</p>
+        <h1 className="font-serif text-4xl tracking-tight text-[#2e3150] sm:text-6xl">Budget Tracker</h1>
+        <p className="text-sm uppercase tracking-[0.2em] text-[#6f5f5c]">
+          Track every dollar · saved in this browser
+        </p>
+      </header>
+
+      {/* Month picker */}
+      <div className="flex justify-center">
+        <label className="flex items-center gap-3 rounded-full border border-[#ebcfc8] bg-white/70 px-4 py-2 text-sm shadow-sm">
+          <span className="text-[#6f5f5c]">Month</span>
           <select
-            id="month"
             value={month}
             onChange={(e) => setMonth(e.target.value)}
-            className="rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+            className="bg-transparent font-medium text-[#2e3150] outline-none"
           >
             {months.map((m) => (
               <option key={m} value={m}>{m}</option>
             ))}
           </select>
-        </div>
-      </header>
-
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Stat label="Income" value={formatMoney(totals.income)} tone="text-emerald-600" />
-        <Stat label="Expenses" value={formatMoney(totals.expense)} tone="text-rose-600" />
-        <Stat
-          label="Balance"
-          value={formatMoney(totals.balance)}
-          tone={totals.balance >= 0 ? "text-emerald-600" : "text-rose-600"}
-        />
-      </section>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <TransactionForm onAdd={addTransaction} />
-        <BudgetPanel
-          budgets={state.budgets}
-          spent={totals.byCategory}
-          onSet={setBudget}
-        />
+        </label>
       </div>
 
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
-        <h2 className="mb-3 text-lg font-semibold">Transactions ({month})</h2>
-        {visibleTx.length === 0 ? (
-          <p className="text-sm text-zinc-500">No transactions this month yet.</p>
-        ) : (
-          <ul className="divide-y divide-zinc-100">
-            {visibleTx.map((t) => (
-              <li key={t.id} className="flex items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">
-                    {t.note || t.category}
-                    <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-600">
-                      {t.category}
-                    </span>
-                  </p>
-                  <p className="text-xs text-zinc-500">{t.date}</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className={`text-sm font-semibold ${t.type === "income" ? "text-emerald-600" : "text-rose-600"}`}>
-                    {t.type === "income" ? "+" : "−"}
-                    {formatMoney(t.amount)}
-                  </span>
-                  <button
-                    onClick={() => deleteTransaction(t.id)}
-                    className="rounded px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-rose-600"
-                    aria-label="Delete transaction"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+      {/* Summary tiles */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Stat label="Income" value={formatMoney(totals.income)} accent="#9ba0c8" />
+        <Stat label="Expenses" value={formatMoney(totals.expense)} accent="#e8b4a9" />
+        <Stat
+          label={savingsRate === null ? "Balance" : `Balance · ${savingsRate}% saved`}
+          value={formatMoney(totals.balance)}
+          accent={totals.balance >= 0 ? "#a9b8a6" : "#d98f83"}
+        />
       </section>
 
-      <div className="flex justify-end">
-        <button onClick={clearAll} className="text-xs text-zinc-500 underline hover:text-rose-600">
+      {/* Chart + add form */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Card title="Spending by category" className="lg:col-span-2">
+          <SpendingChart byCategory={totals.byCategory} total={totals.expense} />
+        </Card>
+        <TransactionForm onAdd={addTransaction} />
+      </div>
+
+      {/* Budgets */}
+      <BudgetPanel budgets={state.budgets} spent={totals.byCategory} onSet={setBudget} />
+
+      {/* Transactions */}
+      <Card title={`Transactions · ${month}`}>
+        {visibleTx.length === 0 ? (
+          <p className="py-6 text-center text-sm text-[#8a6f6a]">No transactions this month yet.</p>
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-[#f1e3df]">
+            <table className="w-full text-sm">
+              <thead className="bg-[#ebc3bb] text-left text-xs uppercase tracking-wider text-[#4d3f3c]">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">Date</th>
+                  <th className="px-4 py-2.5 font-medium">Note</th>
+                  <th className="px-4 py-2.5 font-medium">Category</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Amount</th>
+                  <th className="px-4 py-2.5" />
+                </tr>
+              </thead>
+              <tbody>
+                {visibleTx.map((t, i) => (
+                  <tr key={t.id} className={i % 2 ? "bg-[#fdf7f6]" : "bg-white"}>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-[#6f5f5c]">{t.date}</td>
+                    <td className="px-4 py-2.5 text-[#2e3150]">{t.note || "—"}</td>
+                    <td className="px-4 py-2.5">
+                      <span className="rounded-full bg-[#c7cbe6]/50 px-2.5 py-0.5 text-xs text-[#2e3150]">
+                        {t.category}
+                      </span>
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-4 py-2.5 text-right font-semibold ${
+                        t.type === "income" ? "text-[#5c7f6b]" : "text-[#b4574d]"
+                      }`}
+                    >
+                      {t.type === "income" ? "+" : "−"}
+                      {formatMoney(t.amount)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <button
+                        onClick={() => deleteTransaction(t.id)}
+                        className="rounded-full px-2.5 py-1 text-xs text-[#8a6f6a] transition hover:bg-[#fbe4df] hover:text-[#b4574d]"
+                        aria-label="Delete transaction"
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <div className="flex justify-center">
+        <button onClick={clearAll} className="text-xs text-[#8a6f6a] underline underline-offset-4 hover:text-[#b4574d]">
           Reset all data
         </button>
       </div>
@@ -180,11 +208,90 @@ function Dashboard() {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone: string }) {
+/* ---------- Building blocks ---------- */
+
+function Card({
+  title,
+  children,
+  className = "",
+}: {
+  title: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
-      <p className="text-sm text-zinc-500">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold ${tone}`}>{value}</p>
+    <section className={`overflow-hidden rounded-2xl border border-[#f1e3df] bg-white/90 shadow-[0_1px_2px_rgba(46,49,80,0.05),0_8px_24px_-12px_rgba(46,49,80,0.12)] ${className}`}>
+      <h2 className="bg-[#9ba0c8] px-5 py-3 text-center text-xs font-medium uppercase tracking-[0.25em] text-white">
+        {title}
+      </h2>
+      <div className="p-5">{children}</div>
+    </section>
+  );
+}
+
+function Stat({ label, value, accent }: { label: string; value: string; accent: string }) {
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-[#f1e3df] bg-white/90 p-5 shadow-sm">
+      <span className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: accent }} />
+      <p className="text-xs uppercase tracking-[0.2em] text-[#8a6f6a]">{label}</p>
+      <p className="mt-2 font-serif text-3xl text-[#2e3150]">{value}</p>
+    </div>
+  );
+}
+
+function SpendingChart({ byCategory, total }: { byCategory: Record<string, number>; total: number }) {
+  const entries = Object.entries(byCategory).sort((a, b) => b[1] - a[1]);
+  if (entries.length === 0 || total === 0) {
+    return <p className="py-10 text-center text-sm text-[#8a6f6a]">Add an expense to see your spending breakdown.</p>;
+  }
+
+  const radius = 70;
+  const circumference = 2 * Math.PI * radius;
+  // Each slice starts where the previous one ends.
+  const slices = entries.reduce<{ cat: string; amount: number; len: number; start: number }[]>((acc, [cat, amount]) => {
+    const prev = acc[acc.length - 1];
+    const start = prev ? prev.start + prev.len : 0;
+    acc.push({ cat, amount, len: (amount / total) * circumference, start });
+    return acc;
+  }, []);
+
+  return (
+    <div className="grid grid-cols-1 items-center gap-8 sm:grid-cols-2">
+      <div className="relative mx-auto h-56 w-56">
+        <svg viewBox="0 0 180 180" className="-rotate-90">
+          <circle cx="90" cy="90" r={radius} fill="none" stroke="#f7ece9" strokeWidth="26" />
+          {slices.map((s, i) => (
+            <circle
+              key={s.cat}
+              cx="90"
+              cy="90"
+              r={radius}
+              fill="none"
+              stroke={CHART_COLORS[i % CHART_COLORS.length]}
+              strokeWidth="26"
+              strokeDasharray={`${s.len} ${circumference - s.len}`}
+              strokeDashoffset={-s.start}
+            />
+          ))}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <p className="text-xs uppercase tracking-widest text-[#8a6f6a]">Spent</p>
+          <p className="font-serif text-2xl text-[#2e3150]">{formatMoney(total)}</p>
+        </div>
+      </div>
+      <ul className="space-y-2.5">
+        {entries.map(([cat, amount], i) => (
+          <li key={cat} className="flex items-center justify-between gap-3 text-sm">
+            <span className="flex items-center gap-2 text-[#2e3150]">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }} />
+              {cat}
+            </span>
+            <span className="text-[#6f5f5c]">
+              {formatMoney(amount)} <span className="text-[#b0a09c]">· {Math.round((amount / total) * 100)}%</span>
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -195,7 +302,7 @@ function TransactionForm({ onAdd }: { onAdd: (t: Omit<Transaction, "id">) => voi
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [date, setDate] = useState(todayISO());
+  const [date, setDate] = useState(todayISO);
   const [error, setError] = useState<string | null>(null);
 
   function changeType(next: TxType) {
@@ -220,61 +327,71 @@ function TransactionForm({ onAdd }: { onAdd: (t: Omit<Transaction, "id">) => voi
     setNote("");
   }
 
-  const input = "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm";
+  const input =
+    "w-full rounded-lg border border-[#ebcfc8] bg-white px-3 py-2 text-sm text-[#2e3150] outline-none transition focus:border-[#9ba0c8] focus:ring-2 focus:ring-[#c7cbe6]";
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
-      <h2 className="text-lg font-semibold">Add transaction</h2>
-      <div className="grid grid-cols-2 gap-2">
-        {(["expense", "income"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => changeType(t)}
-            className={`rounded-md border px-3 py-2 text-sm capitalize ${
-              type === t ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300 bg-white"
-            }`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="space-y-1 text-sm">
-          <span className="text-zinc-600">Amount</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            min="0"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className={input}
-            placeholder="0.00"
-          />
-        </label>
-        <label className="space-y-1 text-sm">
-          <span className="text-zinc-600">Date</span>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={input} />
-        </label>
-      </div>
-      <label className="block space-y-1 text-sm">
-        <span className="text-zinc-600">Category</span>
-        <select value={category} onChange={(e) => setCategory(e.target.value)} className={input}>
-          {categories.map((c) => (
-            <option key={c} value={c}>{c}</option>
+    <Card title="Add transaction">
+      <form onSubmit={submit} className="space-y-4">
+        <div className="grid grid-cols-2 gap-1.5 rounded-full bg-[#fbeeeb] p-1">
+          {(["expense", "income"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => changeType(t)}
+              className={`rounded-full px-3 py-1.5 text-sm capitalize transition ${
+                type === t ? "bg-[#2e3150] text-white shadow" : "text-[#6f5f5c]"
+              }`}
+            >
+              {t}
+            </button>
           ))}
-        </select>
-      </label>
-      <label className="block space-y-1 text-sm">
-        <span className="text-zinc-600">Note (optional)</span>
-        <input value={note} onChange={(e) => setNote(e.target.value)} className={input} maxLength={120} />
-      </label>
-      {error && <p className="text-sm text-rose-600">{error}</p>}
-      <button type="submit" className="w-full rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700">
-        Add transaction
-      </button>
-    </form>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
+            Amount
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className={`${input} normal-case tracking-normal`}
+              placeholder="0.00"
+            />
+          </label>
+          <label className="space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
+            Date
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className={`${input} normal-case tracking-normal`}
+            />
+          </label>
+        </div>
+        <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
+          Category
+          <select value={category} onChange={(e) => setCategory(e.target.value)} className={`${input} normal-case tracking-normal`}>
+            {categories.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
+          Note (optional)
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} className={`${input} normal-case tracking-normal`} />
+        </label>
+        {error && <p className="text-sm text-[#b4574d]">{error}</p>}
+        <button
+          type="submit"
+          className="w-full rounded-full bg-[#2e3150] px-4 py-2.5 text-sm font-medium tracking-wide text-white transition hover:bg-[#434870]"
+        >
+          Add transaction
+        </button>
+      </form>
+    </Card>
   );
 }
 
@@ -288,38 +405,55 @@ function BudgetPanel({
   onSet: (category: string, limitCents: number) => void;
 }) {
   return (
-    <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
-      <h2 className="text-lg font-semibold">Monthly budgets</h2>
-      <p className="text-xs text-zinc-500">Set a limit per expense category. Leave blank to remove.</p>
-      <ul className="space-y-4">
-        {EXPENSE_CATEGORIES.map((c) => {
-          const limit = budgets[c] ?? 0;
-          const used = spent[c] ?? 0;
-          const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
-          const over = limit > 0 && used > limit;
-          return (
-            <li key={c} className="space-y-1">
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <span className="font-medium">{c}</span>
-                <span className={over ? "text-rose-600" : "text-zinc-500"}>
-                  {formatMoney(used)}
-                  {limit > 0 ? ` / ${formatMoney(limit)}` : ""}
-                </span>
-              </div>
-              {limit > 0 && (
-                <div className="h-2 overflow-hidden rounded bg-zinc-100">
-                  <div
-                    className={`h-full ${over ? "bg-rose-500" : "bg-emerald-500"}`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              )}
-              <BudgetInput key={limit} limit={limit} onSave={(cents) => onSet(c, cents)} />
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <Card title="Monthly budgets">
+      <p className="mb-4 text-center text-xs text-[#8a6f6a]">Set a limit per expense category. Leave blank to remove.</p>
+      <div className="overflow-hidden rounded-xl border border-[#f1e3df]">
+        <table className="w-full text-sm">
+          <thead className="bg-[#ebc3bb] text-left text-xs uppercase tracking-wider text-[#4d3f3c]">
+            <tr>
+              <th className="px-4 py-2.5 font-medium">Category</th>
+              <th className="px-4 py-2.5 font-medium">Budget</th>
+              <th className="px-4 py-2.5 text-right font-medium">Spent</th>
+              <th className="w-1/3 px-4 py-2.5 font-medium">Progress</th>
+            </tr>
+          </thead>
+          <tbody>
+            {EXPENSE_CATEGORIES.map((c, i) => {
+              const limit = budgets[c] ?? 0;
+              const used = spent[c] ?? 0;
+              const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+              const over = limit > 0 && used > limit;
+              return (
+                <tr key={c} className={i % 2 ? "bg-[#fdf7f6]" : "bg-white"}>
+                  <td className="px-4 py-2.5 font-medium text-[#2e3150]">{c}</td>
+                  <td className="px-4 py-2.5">
+                    <BudgetInput key={limit} limit={limit} onSave={(cents) => onSet(c, cents)} />
+                  </td>
+                  <td className={`whitespace-nowrap px-4 py-2.5 text-right ${over ? "font-semibold text-[#b4574d]" : "text-[#6f5f5c]"}`}>
+                    {formatMoney(used)}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    {limit > 0 ? (
+                      <div className="flex items-center gap-3">
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#f7ece9]">
+                          <div
+                            className={`h-full rounded-full ${over ? "bg-[#d98f83]" : "bg-[#9ba0c8]"}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="w-10 text-right text-xs text-[#6f5f5c]">{pct}%</span>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-[#b0a09c]">No limit set</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }
 
@@ -338,7 +472,7 @@ function BudgetInput({ limit, onSave }: { limit: number; onSave: (cents: number)
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
       }}
-      className="w-full rounded-md border border-zinc-200 px-2 py-1 text-xs"
+      className="w-28 rounded-md border border-[#ebcfc8] bg-white px-2 py-1 text-xs text-[#2e3150] outline-none focus:border-[#9ba0c8]"
       aria-label="Monthly budget limit"
     />
   );
