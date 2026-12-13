@@ -106,7 +106,7 @@ export async function addCustomCategory(kind: "income" | "expense", name: string
   if (error) throw error;
 }
 
-/** Deletes every transaction, budget and custom category the signed-in user owns. */
+/** Deletes every transaction, budget, custom category and investment the signed-in user owns. */
 export async function removeAllData(): Promise<void> {
   const sb = getSupabase();
   const tx = await sb.from("transactions").delete().not("id", "is", null);
@@ -115,4 +115,85 @@ export async function removeAllData(): Promise<void> {
   if (b.error) throw b.error;
   const c = await sb.from("categories").delete().not("name", "is", null);
   if (c.error) throw c.error;
+  const i = await sb.from("investments").delete().not("id", "is", null);
+  if (i.error) throw i.error;
+}
+
+/* ---------- Investments ---------- */
+
+export type Investment = {
+  id: string;
+  name: string;
+  kind: string;
+  currency: string;
+  invested: number; // minor units of currency
+  current: number;
+  target: number;
+  link: string;
+  startedOn: string; // YYYY-MM-DD
+};
+
+type InvRow = {
+  id: string;
+  name: string;
+  kind: string;
+  currency: string;
+  invested_cents: number;
+  current_cents: number;
+  target_cents: number;
+  link: string;
+  started_on: string;
+};
+
+const INV_COLUMNS = "id,name,kind,currency,invested_cents,current_cents,target_cents,link,started_on";
+
+const fromInv = (r: InvRow): Investment => ({
+  id: r.id,
+  name: r.name,
+  kind: r.kind,
+  currency: r.currency,
+  invested: Number(r.invested_cents),
+  current: Number(r.current_cents),
+  target: Number(r.target_cents),
+  link: r.link,
+  startedOn: r.started_on,
+});
+
+export async function fetchInvestments(currency: string): Promise<Investment[]> {
+  const { data, error } = await getSupabase()
+    .from("investments")
+    .select(INV_COLUMNS)
+    .eq("currency", currency)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data as InvRow[]).map(fromInv);
+}
+
+export async function insertInvestment(i: Omit<Investment, "id">): Promise<Investment> {
+  const { data, error } = await getSupabase()
+    .from("investments")
+    .insert({
+      name: i.name,
+      kind: i.kind,
+      currency: i.currency,
+      invested_cents: i.invested,
+      current_cents: i.current,
+      target_cents: i.target,
+      link: i.link,
+      started_on: i.startedOn,
+    })
+    .select(INV_COLUMNS)
+    .single();
+  if (error) throw error;
+  return fromInv(data as InvRow);
+}
+
+export async function updateInvestmentValue(id: string, current: number): Promise<void> {
+  const { error } = await getSupabase().from("investments").update({ current_cents: current }).eq("id", id);
+  if (error) throw error;
+}
+
+export async function removeInvestment(id: string): Promise<void> {
+  const { error } = await getSupabase().from("investments").delete().eq("id", id);
+  if (error) throw error;
 }

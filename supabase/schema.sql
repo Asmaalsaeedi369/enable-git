@@ -56,3 +56,28 @@ create policy "categories_owner" on public.categories
   for all to authenticated
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
+
+-- Investments the user tracks on the Investing page.
+create table if not exists public.investments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 80),
+  kind text not null default 'other',
+  currency text not null default 'KWD' check (currency ~ '^[A-Z]{3}$'),
+  invested_cents bigint not null check (invested_cents >= 0),
+  current_cents bigint not null check (current_cents >= 0),
+  target_cents bigint not null default 0 check (target_cents >= 0),
+  link text not null default '' check (char_length(link) <= 500),
+  started_on date not null default current_date,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists investments_user_idx on public.investments (user_id, currency);
+
+alter table public.investments enable row level security;
+
+drop policy if exists "investments_owner" on public.investments;
+create policy "investments_owner" on public.investments
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());

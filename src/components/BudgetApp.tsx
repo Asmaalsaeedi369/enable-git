@@ -2,17 +2,8 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
-import {
-  EXPENSE_CATEGORIES,
-  INCOME_CATEGORIES,
-  OTHER,
-  Transaction,
-  TxType,
-  currentMonth,
-  monthKey,
-  todayISO,
-} from "@/lib/budget";
-import { CURRENCIES, DEFAULT_CURRENCY, fractionStep, formatMoney, minorToInput, toMinor } from "@/lib/currency";
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, OTHER, Transaction, TxType, currentMonth, monthKey, todayISO } from "@/lib/budget";
+import { CURRENCIES, DEFAULT_CURRENCY, fractionStep, formatMoney, minorFactor, minorToInput, toMinor } from "@/lib/currency";
 import {
   addCustomCategory,
   fetchBudgets,
@@ -25,19 +16,22 @@ import {
 } from "@/lib/db";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase";
 import { passwordChecks, PASSWORD_RULES, passwordIsValid } from "@/lib/password";
+import { LangProvider, LangSwitch, useI18n, type Lang } from "@/lib/i18n";
+import { CATEGORY_AR, QUOTES } from "@/lib/content";
+import { Calendar, type DayTotals } from "@/components/Calendar";
+import { InvestingPanel } from "@/components/InvestingPanel";
 
 // Palette inspired by a soft blush / dusty periwinkle budget template.
 const CHART_COLORS = ["#9ba0c8", "#e8b4a9", "#c7cbe6", "#d98f83", "#7e85b5", "#f1d3cb", "#a9b8a6", "#d8cde8"];
 
 const subscribeNoop = () => () => {};
+const pad = (n: number) => String(n).padStart(2, "0");
 
 function messageOf(e: unknown): string {
   if (e instanceof Error) return e.message;
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return "Something went wrong.";
 }
-
-const pad = (n: number) => String(n).padStart(2, "0");
 
 /** Categories shown in a dropdown: built-ins, then the user's custom ones, with "Other" last. */
 function withCustom(builtIn: readonly string[], custom: string[]): string[] {
@@ -53,25 +47,37 @@ export default function BudgetApp() {
     () => true,
     () => false,
   );
-  if (!mounted) {
-    return <div className="p-16 text-center font-serif text-lg text-[#8a6f6a]">Loading your budget…</div>;
-  }
-  if (!supabaseConfigured) return <SetupNotice />;
-  return <AuthGate />;
+  if (!mounted) return <div className="p-16 text-center font-serif text-lg text-[#8a6f6a]">…</div>;
+  return (
+    <LangProvider>
+      <Root />
+    </LangProvider>
+  );
 }
 
-function SetupNotice() {
+function Root() {
+  const { t, dir } = useI18n();
   return (
-    <div className="mx-auto max-w-xl p-10 text-center">
-      <h1 className="font-serif text-3xl text-[#2e3150]">Connect Supabase</h1>
-      <p className="mt-4 text-sm text-[#6f5f5c]">
-        Copy <code>.env.example</code> to <code>.env.local</code> and add your project URL and anon key, then restart the dev server.
-      </p>
+    <div dir={dir} className="min-h-screen">
+      {!supabaseConfigured ? <SetupNotice /> : <AuthGate loading={t("loading")} />}
     </div>
   );
 }
 
-function AuthGate() {
+function SetupNotice() {
+  const { t } = useI18n();
+  return (
+    <div className="mx-auto max-w-xl p-10 text-center">
+      <h1 className="font-serif text-3xl text-[#2e3150]">{t("connectTitle")}</h1>
+      <p className="mt-4 text-sm text-[#6f5f5c]">{t("connectBody")}</p>
+      <div className="mt-4 flex justify-center">
+        <LangSwitch />
+      </div>
+    </div>
+  );
+}
+
+function AuthGate({ loading }: { loading: string }) {
   // undefined = still checking, null = signed out, Session = signed in.
   const [session, setSession] = useState<Session | null | undefined>(undefined);
 
@@ -82,9 +88,7 @@ function AuthGate() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  if (session === undefined) {
-    return <div className="p-16 text-center font-serif text-lg text-[#8a6f6a]">Loading your budget…</div>;
-  }
+  if (session === undefined) return <div className="p-16 text-center font-serif text-lg text-[#8a6f6a]">{loading}</div>;
   if (session === null) return <AuthForm />;
   return <Dashboard email={session.user.email ?? ""} />;
 }
@@ -111,6 +115,7 @@ function AppleIcon() {
 }
 
 function AuthForm() {
+  const { t } = useI18n();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -124,7 +129,7 @@ function AuthForm() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (signupBlocked) {
-      setError("Your password does not meet all the requirements yet.");
+      setError(t("passwordNotMet"));
       return;
     }
     setError(null);
@@ -138,7 +143,7 @@ function AuthForm() {
       } else {
         const { data, error } = await sb.auth.signUp({ email, password });
         if (error) throw error;
-        if (!data.session) setInfo("Check your email to confirm your account, then sign in.");
+        if (!data.session) setInfo(t("confirmEmail"));
       }
     } catch (err) {
       setError(messageOf(err));
@@ -162,10 +167,15 @@ function AuthForm() {
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md items-center px-4 py-10">
-      <div className="w-full space-y-6 rounded-2xl border border-[#f1e3df] bg-white/90 p-8 shadow-[0_8px_24px_-12px_rgba(46,49,80,0.15)]">
-        <div className="text-center">
-          <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">Personal finance</p>
-          <h1 className="mt-2 font-serif text-4xl text-[#2e3150]">Budget Tracker</h1>
+      <div className="w-full space-y-6 rounded-3xl border border-[#f1e3df] bg-white/90 p-8 shadow-[0_8px_24px_-12px_rgba(46,49,80,0.15)]">
+        <div className="flex items-start justify-between gap-3">
+          <div className="text-center flex-1">
+            <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">{t("appEyebrow")}</p>
+            <h1 className="mt-2 font-serif text-4xl text-[#2e3150]">{t("appTitle")}</h1>
+          </div>
+        </div>
+        <div className="flex justify-center">
+          <LangSwitch />
         </div>
         <div className="grid grid-cols-2 gap-1.5 rounded-full bg-[#fbeeeb] p-1">
           {(["signin", "signup"] as const).map((m) => (
@@ -173,11 +183,9 @@ function AuthForm() {
               key={m}
               type="button"
               onClick={() => setMode(m)}
-              className={`rounded-full px-3 py-1.5 text-sm transition ${
-                mode === m ? "bg-[#2e3150] text-white shadow" : "text-[#6f5f5c]"
-              }`}
+              className={`rounded-full px-3 py-1.5 text-sm transition ${mode === m ? "bg-[#2e3150] text-white shadow" : "text-[#6f5f5c]"}`}
             >
-              {m === "signin" ? "Sign in" : "Create account"}
+              {m === "signin" ? t("signIn") : t("createAccount")}
             </button>
           ))}
         </div>
@@ -188,28 +196,28 @@ function AuthForm() {
             onClick={() => oauth("google")}
             className="flex w-full items-center justify-center gap-3 rounded-full border border-[#ebcfc8] bg-white px-4 py-2.5 text-sm text-[#2e3150] transition hover:bg-[#fdf7f6]"
           >
-            <GoogleIcon /> Continue with Google
+            <GoogleIcon /> {t("continueGoogle")}
           </button>
           <button
             type="button"
             onClick={() => oauth("apple")}
             className="flex w-full items-center justify-center gap-3 rounded-full bg-black px-4 py-2.5 text-sm text-white transition hover:bg-[#222]"
           >
-            <AppleIcon /> Continue with Apple
+            <AppleIcon /> {t("continueApple")}
           </button>
         </div>
 
         <div className="flex items-center gap-3 text-xs uppercase tracking-widest text-[#b0a09c]">
-          <span className="h-px flex-1 bg-[#f1e3df]" /> or with email <span className="h-px flex-1 bg-[#f1e3df]" />
+          <span className="h-px flex-1 bg-[#f1e3df]" /> {t("orEmail")} <span className="h-px flex-1 bg-[#f1e3df]" />
         </div>
 
         <form onSubmit={submit} className="space-y-4">
           <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
-            Email
+            {t("email")}
             <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={`${input} normal-case tracking-normal`} />
           </label>
           <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
-            Password
+            {t("password")}
             <input
               type="password"
               required
@@ -221,12 +229,12 @@ function AuthForm() {
           </label>
 
           {mode === "signup" && (
-            <ul className="space-y-1 rounded-lg bg-[#fdf7f6] p-3 text-xs" aria-label="Password requirements">
+            <ul className="space-y-1 rounded-lg bg-[#fdf7f6] p-3 text-xs" aria-label={t("passwordRules")}>
               {PASSWORD_RULES.map((rule) => {
                 const ok = checks[rule.key];
                 return (
                   <li key={rule.key} className={ok ? "text-[#5c7f6b]" : "text-[#8a6f6a]"}>
-                    {ok ? "✓" : "•"} {rule.label}
+                    {ok ? "✓" : "•"} {t(`rule_${rule.key}` as "rule_length")}
                   </li>
                 );
               })}
@@ -240,7 +248,7 @@ function AuthForm() {
             disabled={busy || signupBlocked}
             className="w-full rounded-full bg-[#2e3150] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#434870] disabled:opacity-50"
           >
-            {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
+            {busy ? t("pleaseWait") : mode === "signin" ? t("signIn") : t("createAccount")}
           </button>
         </form>
       </div>
@@ -248,9 +256,39 @@ function AuthForm() {
   );
 }
 
+/* ---------- Quote ---------- */
+
+function QuoteCard() {
+  const { t, lang } = useI18n();
+  const [index, setIndex] = useState(() => Math.floor(Math.random() * QUOTES.length));
+  const q = QUOTES[index];
+  return (
+    <section className="relative mx-auto max-w-2xl overflow-hidden rounded-3xl border border-[#f1e3df] bg-gradient-to-br from-white via-[#fdf7f6] to-[#f7e6e1] p-8 text-center shadow-[0_12px_30px_-16px_rgba(46,49,80,0.25)]">
+      <span aria-hidden="true" className="pointer-events-none absolute -end-6 -top-8 select-none font-serif text-[9rem] leading-none text-[#9ba0c8]/15">
+        “
+      </span>
+      <p className="text-[11px] uppercase tracking-[0.35em] text-[#8a6f6a]">{t("quoteLabel")}</p>
+      <blockquote className="mt-3 font-serif text-2xl leading-relaxed text-[#2e3150] sm:text-3xl">
+        “{q.text[lang as Lang] ?? q.text.en}”
+      </blockquote>
+      <p className="mt-4 text-sm text-[#6f5f5c]">— {q.by[lang as Lang] ?? q.by.en}</p>
+      <button
+        onClick={() => setIndex((i) => (i + 1 + Math.floor(Math.random() * (QUOTES.length - 1))) % QUOTES.length)}
+        className="mt-5 rounded-full border border-[#ebcfc8] bg-white/80 px-4 py-1.5 text-xs text-[#6f5f5c] hover:bg-white"
+      >
+        {t("newQuote")}
+      </button>
+    </section>
+  );
+}
+
 /* ---------- Dashboard ---------- */
 
+type View = "budget" | "investing";
+
 function Dashboard({ email }: { email: string }) {
+  const { t, lang } = useI18n();
+  const [view, setView] = useState<View>("budget");
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [budgets, setBudgets] = useState<Record<string, number>>({});
   const [customIncome, setCustomIncome] = useState<string[]>([]);
@@ -258,11 +296,10 @@ function Dashboard({ email }: { email: string }) {
   const [currency, setCurrency] = useState<string>(DEFAULT_CURRENCY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [month, setMonth] = useState<string>(currentMonth); // YYYY-MM shown in the calendar
-  const [selectedDay, setSelectedDay] = useState<string | null>(null); // YYYY-MM-DD, optional filter
+  const [month, setMonth] = useState<string>(currentMonth);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [formDate, setFormDate] = useState<string>(todayISO);
 
-  // Transactions and custom categories load once; budgets reload when the currency changes.
   useEffect(() => {
     let active = true;
     Promise.all([fetchTransactions(), fetchCustomCategories()])
@@ -289,7 +326,6 @@ function Dashboard({ email }: { email: string }) {
     };
   }, [currency]);
 
-  // Run a database write; surface errors instead of silently failing.
   async function attempt(action: () => Promise<void>) {
     setError(null);
     try {
@@ -301,50 +337,41 @@ function Dashboard({ email }: { email: string }) {
 
   const expenseCategories = useMemo(() => withCustom(EXPENSE_CATEGORIES, customExpense), [customExpense]);
   const incomeCategories = useMemo(() => withCustom(INCOME_CATEGORIES, customIncome), [customIncome]);
+  const factor = minorFactor(currency);
 
-  // Each currency is its own ledger: only this currency's transactions are shown and totalled.
   const ledger = useMemo(() => transactions.filter((t) => t.currency === currency), [transactions, currency]);
-
   const monthTx = useMemo(() => ledger.filter((t) => monthKey(t.date) === month), [ledger, month]);
-
-  const shownTx = useMemo(
-    () => (selectedDay ? monthTx.filter((t) => t.date === selectedDay) : monthTx),
-    [monthTx, selectedDay],
-  );
+  const shownTx = useMemo(() => (selectedDay ? monthTx.filter((t) => t.date === selectedDay) : monthTx), [monthTx, selectedDay]);
 
   const totals = useMemo(() => {
     let income = 0;
     let expense = 0;
     const byCategory: Record<string, number> = {};
-    for (const t of monthTx) {
-      if (t.type === "income") income += t.amount;
+    for (const tx of monthTx) {
+      if (tx.type === "income") income += tx.amount;
       else {
-        expense += t.amount;
-        byCategory[t.category] = (byCategory[t.category] ?? 0) + t.amount;
+        expense += tx.amount;
+        byCategory[tx.category] = (byCategory[tx.category] ?? 0) + tx.amount;
       }
     }
     return { income, expense, balance: income - expense, byCategory };
   }, [monthTx]);
 
-  // Per-day income and expense for the calendar dots.
   const dayTotals = useMemo(() => {
-    const out: Record<string, { income: number; expense: number }> = {};
-    for (const t of monthTx) {
-      const d = (out[t.date] ??= { income: 0, expense: 0 });
-      if (t.type === "income") d.income += t.amount;
-      else d.expense += t.amount;
+    const out: Record<string, DayTotals> = {};
+    for (const tx of monthTx) {
+      const d = (out[tx.date] ??= { income: 0, expense: 0 });
+      if (tx.type === "income") d.income += tx.amount;
+      else d.expense += tx.amount;
     }
     return out;
   }, [monthTx]);
 
-  const visibleTx = useMemo(
-    () => [...shownTx].sort((a, b) => (a.date < b.date ? 1 : -1)),
-    [shownTx],
-  );
+  const visibleTx = useMemo(() => [...shownTx].sort((a, b) => (a.date < b.date ? 1 : -1)), [shownTx]);
 
-  function addTransaction(t: Omit<Transaction, "id">) {
+  function addTransaction(tx: Omit<Transaction, "id">) {
     return attempt(async () => {
-      const saved = await insertTransaction(t);
+      const saved = await insertTransaction(tx);
       setTransactions((prev) => [saved, ...prev]);
     });
   }
@@ -352,7 +379,7 @@ function Dashboard({ email }: { email: string }) {
   function deleteTransaction(id: string) {
     return attempt(async () => {
       await removeTransaction(id);
-      setTransactions((prev) => prev.filter((t) => t.id !== id));
+      setTransactions((prev) => prev.filter((tx) => tx.id !== id));
     });
   }
 
@@ -375,7 +402,7 @@ function Dashboard({ email }: { email: string }) {
   }
 
   function clearAll() {
-    if (!window.confirm("Delete all transactions, budgets and custom categories? This cannot be undone.")) return;
+    if (!window.confirm(t("confirmResetAll"))) return;
     return attempt(async () => {
       await removeAllData();
       setTransactions([]);
@@ -409,276 +436,186 @@ function Dashboard({ email }: { email: string }) {
 
   const money = (minor: number) => formatMoney(minor, currency);
   const savingsRate = totals.income > 0 ? Math.round((totals.balance / totals.income) * 100) : null;
+  const catLabel = (c: string) => (lang === "ar" ? CATEGORY_AR[c] ?? c : c);
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-8 px-4 pb-16 pt-10 sm:px-8">
-      {/* Hero */}
-      <header className="relative space-y-3 text-center">
-        <div className="absolute right-0 top-0 flex items-center gap-3 text-xs text-[#6f5f5c]">
-          <span className="hidden sm:inline">{email}</span>
-          <button onClick={signOut} className="rounded-full border border-[#ebcfc8] bg-white/70 px-3 py-1 hover:text-[#b4574d]">
-            Sign out
-          </button>
+    <div className="mx-auto w-full max-w-6xl space-y-8 px-4 pb-16 pt-8 sm:px-8">
+      {/* Top bar */}
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <LangSwitch />
+          <span className="hidden text-xs text-[#6f5f5c] sm:inline">{email}</span>
         </div>
-        <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">Personal finance</p>
-        <h1 className="font-serif text-4xl tracking-tight text-[#2e3150] sm:text-6xl">Budget Tracker</h1>
-        <p className="text-sm uppercase tracking-[0.2em] text-[#6f5f5c]">Track every dollar · saved to your account</p>
+        <nav className="flex rounded-full border border-[#ebcfc8] bg-white/70 p-0.5 text-sm">
+          {(["budget", "investing"] as const).map((v) => (
+            <button
+              key={v}
+              onClick={() => setView(v)}
+              aria-current={view === v ? "page" : undefined}
+              className={`rounded-full px-4 py-1.5 transition ${view === v ? "bg-[#2e3150] text-white" : "text-[#6f5f5c]"}`}
+            >
+              {v === "budget" ? t("navBudget") : t("navInvesting")}
+            </button>
+          ))}
+        </nav>
+        <button onClick={signOut} className="rounded-full border border-[#ebcfc8] bg-white/70 px-3 py-1 text-xs text-[#6f5f5c] hover:text-[#b4574d]">
+          {t("signOut")}
+        </button>
       </header>
 
-      {error && (
-        <div className="rounded-xl border border-[#e8b4a9] bg-[#fdf1ee] px-4 py-3 text-center text-sm text-[#b4574d]">
-          {error}
-        </div>
-      )}
-
-      {/* Currency picker */}
-      <div className="flex justify-center">
-        <label className="flex items-center gap-3 rounded-full border border-[#ebcfc8] bg-white/70 px-4 py-2 text-sm shadow-sm">
-          <span className="text-[#6f5f5c]">Currency</span>
-          <select
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
-            className="bg-transparent font-medium text-[#2e3150] outline-none"
-          >
-            {CURRENCIES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.code} · {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="space-y-2 text-center">
+        <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">{t("appEyebrow")}</p>
+        <h1 className="font-serif text-4xl tracking-tight text-[#2e3150] sm:text-6xl">{t("appTitle")}</h1>
+        <p className="text-sm uppercase tracking-[0.2em] text-[#6f5f5c]">{t("appTagline")}</p>
       </div>
 
-      {/* Calendar */}
-      <Calendar
-        month={month}
-        selectedDay={selectedDay}
-        dayTotals={dayTotals}
-        onPrev={() => shiftMonth(-1)}
-        onNext={() => shiftMonth(1)}
-        onToday={goToday}
-        onPickDay={pickDay}
-        money={money}
-      />
+      <QuoteCard />
 
-      {loading ? (
-        <p className="text-center text-sm text-[#8a6f6a]">Loading your data…</p>
+      {error && <div className="rounded-xl border border-[#e8b4a9] bg-[#fdf1ee] px-4 py-3 text-center text-sm text-[#b4574d]">{error}</div>}
+
+      {view === "investing" ? (
+        <InvestingPanel currency={currency} money={money} />
       ) : (
         <>
-          {/* Summary tiles */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Stat label="Income" value={money(totals.income)} accent="#9ba0c8" />
-            <Stat label="Expenses" value={money(totals.expense)} accent="#e8b4a9" />
-            <Stat
-              label={savingsRate === null ? "Balance" : `Balance · ${savingsRate}% saved`}
-              value={money(totals.balance)}
-              accent={totals.balance >= 0 ? "#a9b8a6" : "#d98f83"}
-            />
-          </section>
-
-          {/* Chart + add form */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <Card title="Spending by category" className="lg:col-span-2">
-              <SpendingChart byCategory={totals.byCategory} total={totals.expense} money={money} />
-            </Card>
-            <TransactionForm
-              currency={currency}
-              date={formDate}
-              onDate={setFormDate}
-              categories={{ income: incomeCategories, expense: expenseCategories }}
-              onAdd={addTransaction}
-              onCreateCategory={createCategory}
-            />
+          {/* Currency picker */}
+          <div className="flex justify-center">
+            <label className="flex items-center gap-3 rounded-full border border-[#ebcfc8] bg-white/70 px-4 py-2 text-sm shadow-sm">
+              <span className="text-[#6f5f5c]">{t("currency")}</span>
+              <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="bg-transparent font-medium text-[#2e3150] outline-none">
+                {CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} · {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
-          {/* Budgets */}
-          <BudgetPanel
-            currency={currency}
-            categories={expenseCategories}
-            budgets={budgets}
-            spent={totals.byCategory}
+          <Calendar
+            month={month}
+            selectedDay={selectedDay}
+            dayTotals={dayTotals}
+            monthTotals={{ income: totals.income, expense: totals.expense }}
+            factor={factor}
             money={money}
-            onSet={setBudget}
+            onPrev={() => shiftMonth(-1)}
+            onNext={() => shiftMonth(1)}
+            onToday={goToday}
+            onPickDay={pickDay}
           />
 
-          {/* Transactions */}
-          <Card title={`Transactions · ${currency} · ${selectedDay ?? month}`}>
-            {selectedDay && (
-              <div className="mb-4 flex items-center justify-between text-sm">
-                <span className="text-[#6f5f5c]">Showing {selectedDay} only</span>
-                <button onClick={() => setSelectedDay(null)} className="text-[#8a6f6a] underline underline-offset-4 hover:text-[#2e3150]">
-                  Show whole month
+          {loading ? (
+            <p className="text-center text-sm text-[#8a6f6a]">{t("loadingData")}</p>
+          ) : (
+            <>
+              <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Stat label={t("income")} value={money(totals.income)} accent="#9ba0c8" />
+                <Stat label={t("expenses")} value={money(totals.expense)} accent="#e8b4a9" />
+                <Stat
+                  label={savingsRate === null ? t("balance") : `${t("balance")} · ${savingsRate}% ${t("savedPct")}`}
+                  value={money(totals.balance)}
+                  accent={totals.balance >= 0 ? "#a9b8a6" : "#d98f83"}
+                />
+              </section>
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <Card title={t("spendingByCategory")} className="lg:col-span-2">
+                  <SpendingChart byCategory={totals.byCategory} total={totals.expense} money={money} catLabel={catLabel} />
+                </Card>
+                <TransactionForm
+                  currency={currency}
+                  date={formDate}
+                  onDate={setFormDate}
+                  categories={{ income: incomeCategories, expense: expenseCategories }}
+                  catLabel={catLabel}
+                  onAdd={addTransaction}
+                  onCreateCategory={createCategory}
+                />
+              </div>
+
+              <BudgetPanel
+                currency={currency}
+                categories={expenseCategories}
+                budgets={budgets}
+                spent={totals.byCategory}
+                money={money}
+                catLabel={catLabel}
+                onSet={setBudget}
+              />
+
+              <Card title={`${t("transactionsTitle")} · ${currency} · ${selectedDay ?? month}`}>
+                {selectedDay && (
+                  <div className="mb-4 flex items-center justify-between text-sm">
+                    <span className="text-[#6f5f5c]">{t("showingDay", { day: selectedDay })}</span>
+                    <button onClick={() => setSelectedDay(null)} className="text-[#8a6f6a] underline underline-offset-4 hover:text-[#2e3150]">
+                      {t("showWholeMonth")}
+                    </button>
+                  </div>
+                )}
+                {visibleTx.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-[#8a6f6a]">
+                    {t(selectedDay ? "noTxDay" : "noTxMonth", { currency })}
+                  </p>
+                ) : (
+                  <div className="overflow-hidden rounded-xl border border-[#f1e3df]">
+                    <table className="w-full text-sm">
+                      <thead className="bg-[#ebc3bb] text-start text-xs uppercase tracking-wider text-[#4d3f3c]">
+                        <tr>
+                          <th className="px-4 py-2.5 text-start font-medium">{t("colDate")}</th>
+                          <th className="px-4 py-2.5 text-start font-medium">{t("colNote")}</th>
+                          <th className="px-4 py-2.5 text-start font-medium">{t("colCategory")}</th>
+                          <th className="px-4 py-2.5 text-end font-medium">{t("colAmount")}</th>
+                          <th className="px-4 py-2.5" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleTx.map((tx, i) => (
+                          <tr key={tx.id} className={i % 2 ? "bg-[#fdf7f6]" : "bg-white"}>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-[#6f5f5c]">{tx.date}</td>
+                            <td className="px-4 py-2.5 text-[#2e3150]">{tx.note || "—"}</td>
+                            <td className="px-4 py-2.5">
+                              <span className="rounded-full bg-[#c7cbe6]/50 px-2.5 py-0.5 text-xs text-[#2e3150]">{catLabel(tx.category)}</span>
+                            </td>
+                            <td className={`whitespace-nowrap px-4 py-2.5 text-end font-semibold ${tx.type === "income" ? "text-[#5c7f6b]" : "text-[#b4574d]"}`}>
+                              {tx.type === "income" ? "+" : "−"}
+                              {money(tx.amount)}
+                            </td>
+                            <td className="px-4 py-2.5 text-end">
+                              <button
+                                onClick={() => deleteTransaction(tx.id)}
+                                className="rounded-full px-2.5 py-1 text-xs text-[#8a6f6a] transition hover:bg-[#fbe4df] hover:text-[#b4574d]"
+                                aria-label={t("deleteAria")}
+                              >
+                                {t("delete")}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+
+              <div className="flex justify-center">
+                <button onClick={clearAll} className="text-xs text-[#8a6f6a] underline underline-offset-4 hover:text-[#b4574d]">
+                  {t("resetAll")}
                 </button>
               </div>
-            )}
-            {visibleTx.length === 0 ? (
-              <p className="py-6 text-center text-sm text-[#8a6f6a]">
-                No {currency} transactions {selectedDay ? "on this day" : "this month"} yet.
-              </p>
-            ) : (
-              <div className="overflow-hidden rounded-xl border border-[#f1e3df]">
-                <table className="w-full text-sm">
-                  <thead className="bg-[#ebc3bb] text-left text-xs uppercase tracking-wider text-[#4d3f3c]">
-                    <tr>
-                      <th className="px-4 py-2.5 font-medium">Date</th>
-                      <th className="px-4 py-2.5 font-medium">Note</th>
-                      <th className="px-4 py-2.5 font-medium">Category</th>
-                      <th className="px-4 py-2.5 text-right font-medium">Amount</th>
-                      <th className="px-4 py-2.5" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleTx.map((t, i) => (
-                      <tr key={t.id} className={i % 2 ? "bg-[#fdf7f6]" : "bg-white"}>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-[#6f5f5c]">{t.date}</td>
-                        <td className="px-4 py-2.5 text-[#2e3150]">{t.note || "—"}</td>
-                        <td className="px-4 py-2.5">
-                          <span className="rounded-full bg-[#c7cbe6]/50 px-2.5 py-0.5 text-xs text-[#2e3150]">
-                            {t.category}
-                          </span>
-                        </td>
-                        <td
-                          className={`whitespace-nowrap px-4 py-2.5 text-right font-semibold ${
-                            t.type === "income" ? "text-[#5c7f6b]" : "text-[#b4574d]"
-                          }`}
-                        >
-                          {t.type === "income" ? "+" : "−"}
-                          {money(t.amount)}
-                        </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <button
-                            onClick={() => deleteTransaction(t.id)}
-                            className="rounded-full px-2.5 py-1 text-xs text-[#8a6f6a] transition hover:bg-[#fbe4df] hover:text-[#b4574d]"
-                            aria-label="Delete transaction"
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
-
-          <div className="flex justify-center">
-            <button onClick={clearAll} className="text-xs text-[#8a6f6a] underline underline-offset-4 hover:text-[#b4574d]">
-              Reset all data
-            </button>
-          </div>
+            </>
+          )}
         </>
       )}
     </div>
   );
 }
 
-/* ---------- Calendar ---------- */
-
-function Calendar({
-  month,
-  selectedDay,
-  dayTotals,
-  onPrev,
-  onNext,
-  onToday,
-  onPickDay,
-  money,
-}: {
-  month: string;
-  selectedDay: string | null;
-  dayTotals: Record<string, { income: number; expense: number }>;
-  onPrev: () => void;
-  onNext: () => void;
-  onToday: () => void;
-  onPickDay: (day: string) => void;
-  money: (minor: number) => string;
-}) {
-  const [y, m] = month.split("-").map(Number);
-  const firstWeekday = new Date(y, m - 1, 1).getDay(); // 0 = Sunday
-  const daysInMonth = new Date(y, m, 0).getDate();
-  const today = todayISO();
-
-  const cells: (number | null)[] = [];
-  for (let i = 0; i < firstWeekday; i++) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
-  while (cells.length % 7 !== 0) cells.push(null);
-
-  const label = new Date(y, m - 1, 1).toLocaleString("en", { month: "long", year: "numeric" });
-  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-  return (
-    <section className="mx-auto w-full max-w-xs rounded-2xl border border-[#f1e3df] bg-white/90 p-3 shadow-sm">
-      <div className="mb-2 flex items-center justify-between">
-        <button onClick={onPrev} className="h-7 w-7 rounded-full text-[#6f5f5c] hover:bg-[#fbeeeb]" aria-label="Previous month">
-          ‹
-        </button>
-        <div className="flex items-center gap-2">
-          <p className="text-sm font-medium text-[#2e3150]">{label}</p>
-          <button onClick={onToday} className="rounded-full bg-[#fbeeeb] px-2 py-0.5 text-[11px] text-[#6f5f5c] hover:bg-[#f7ddd6]">
-            Today
-          </button>
-        </div>
-        <button onClick={onNext} className="h-7 w-7 rounded-full text-[#6f5f5c] hover:bg-[#fbeeeb]" aria-label="Next month">
-          ›
-        </button>
-      </div>
-
-      <div className="grid grid-cols-7 pb-1 text-center text-[10px] uppercase tracking-wide text-[#8a6f6a]">
-        {weekdays.map((w) => (
-          <div key={w}>{w.charAt(0)}</div>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-0.5">
-        {cells.map((d, i) => {
-          if (d === null) return <div key={`b${i}`} />;
-          const day = `${y}-${pad(m)}-${pad(d)}`;
-          const totals = dayTotals[day];
-          const isSelected = selectedDay === day;
-          const isToday = day === today;
-          return (
-            <button
-              key={day}
-              onClick={() => onPickDay(day)}
-              title={totals ? `In ${money(totals.income)} · Out ${money(totals.expense)}` : "No transactions"}
-              aria-pressed={isSelected}
-              className={`flex h-8 flex-col items-center justify-center rounded-md text-xs transition ${
-                isSelected
-                  ? "bg-[#2e3150] text-white"
-                  : isToday
-                    ? "bg-[#eef0fa] font-semibold text-[#2e3150]"
-                    : "text-[#2e3150] hover:bg-[#fdf7f6]"
-              }`}
-            >
-              <span>{d}</span>
-              <span className="flex h-1 gap-0.5">
-                {totals && totals.income > 0 && <span className="h-1 w-1 rounded-full bg-[#7fa493]" />}
-                {totals && totals.expense > 0 && <span className="h-1 w-1 rounded-full bg-[#d98f83]" />}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 /* ---------- Building blocks ---------- */
 
-function Card({
-  title,
-  children,
-  className = "",
-}: {
-  title: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
+function Card({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
   return (
     <section className={`overflow-hidden rounded-2xl border border-[#f1e3df] bg-white/90 shadow-[0_1px_2px_rgba(46,49,80,0.05),0_8px_24px_-12px_rgba(46,49,80,0.12)] ${className}`}>
-      <h2 className="bg-[#9ba0c8] px-5 py-3 text-center text-xs font-medium uppercase tracking-[0.25em] text-white">
-        {title}
-      </h2>
+      <h2 className="bg-[#9ba0c8] px-5 py-3 text-center text-xs font-medium uppercase tracking-[0.25em] text-white">{title}</h2>
       <div className="p-5">{children}</div>
     </section>
   );
@@ -698,19 +635,21 @@ function SpendingChart({
   byCategory,
   total,
   money,
+  catLabel,
 }: {
   byCategory: Record<string, number>;
   total: number;
   money: (minor: number) => string;
+  catLabel: (c: string) => string;
 }) {
+  const { t } = useI18n();
   const entries = Object.entries(byCategory).sort((a, b) => b[1] - a[1]);
   if (entries.length === 0 || total === 0) {
-    return <p className="py-10 text-center text-sm text-[#8a6f6a]">Add an expense to see your spending breakdown.</p>;
+    return <p className="py-10 text-center text-sm text-[#8a6f6a]">{t("addSpendingHint")}</p>;
   }
 
   const radius = 70;
   const circumference = 2 * Math.PI * radius;
-  // Each slice starts where the previous one ends.
   const slices = entries.reduce<{ cat: string; amount: number; len: number; start: number }[]>((acc, [cat, amount]) => {
     const prev = acc[acc.length - 1];
     const start = prev ? prev.start + prev.len : 0;
@@ -738,16 +677,16 @@ function SpendingChart({
           ))}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <p className="text-xs uppercase tracking-widest text-[#8a6f6a]">Spent</p>
+          <p className="text-xs uppercase tracking-widest text-[#8a6f6a]">{t("spent")}</p>
           <p className="font-serif text-2xl text-[#2e3150]">{money(total)}</p>
         </div>
       </div>
-      <ul className="max-h-64 space-y-2.5 overflow-y-auto pr-1">
+      <ul className="max-h-64 space-y-2.5 overflow-y-auto pe-1">
         {entries.map(([cat, amount], i) => (
           <li key={cat} className="flex items-center justify-between gap-3 text-sm">
             <span className="flex items-center gap-2 text-[#2e3150]">
               <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }} />
-              {cat}
+              {catLabel(cat)}
             </span>
             <span className="text-[#6f5f5c]">
               {money(amount)} <span className="text-[#b0a09c]">· {Math.round((amount / total) * 100)}%</span>
@@ -764,6 +703,7 @@ function TransactionForm({
   date,
   onDate,
   categories,
+  catLabel,
   onAdd,
   onCreateCategory,
 }: {
@@ -771,9 +711,11 @@ function TransactionForm({
   date: string;
   onDate: (d: string) => void;
   categories: { income: string[]; expense: string[] };
-  onAdd: (t: Omit<Transaction, "id">) => Promise<void>;
+  catLabel: (c: string) => string;
+  onAdd: (tx: Omit<Transaction, "id">) => Promise<void>;
   onCreateCategory: (kind: TxType, name: string) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const [type, setType] = useState<TxType>("expense");
   const list = type === "expense" ? categories.expense : categories.income;
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
@@ -789,13 +731,9 @@ function TransactionForm({
     setNewCategory("");
   }
 
-  // The "Other" box: add a new category, or pick an existing one with the same name.
   async function addNewCategory() {
     const name = newCategory.trim();
-    if (!name) {
-      setError("Type a name for the new category.");
-      return;
-    }
+    if (!name) return setError(t("typeCategoryName"));
     const existing = list.find((c) => c.toLowerCase() === name.toLowerCase());
     setError(null);
     if (existing) {
@@ -818,18 +756,9 @@ function TransactionForm({
   async function submit(e: FormEvent) {
     e.preventDefault();
     const minor = toMinor(amount, currency);
-    if (minor <= 0) {
-      setError("Enter an amount greater than 0.");
-      return;
-    }
-    if (!date) {
-      setError("Pick a date.");
-      return;
-    }
-    if (category === OTHER && newCategory.trim()) {
-      setError("Click Add next to the new category name first.");
-      return;
-    }
+    if (minor <= 0) return setError(t("enterAmount"));
+    if (!date) return setError(t("pickDate"));
+    if (category === OTHER && newCategory.trim()) return setError(t("clickAddFirst"));
     setError(null);
     setBusy(true);
     await onAdd({ type, amount: minor, currency, category, note: note.trim(), date });
@@ -842,25 +771,23 @@ function TransactionForm({
     "w-full rounded-lg border border-[#ebcfc8] bg-white px-3 py-2 text-sm text-[#2e3150] outline-none transition focus:border-[#9ba0c8] focus:ring-2 focus:ring-[#c7cbe6]";
 
   return (
-    <Card title="Add transaction">
+    <Card title={t("addTransaction")}>
       <form onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-1.5 rounded-full bg-[#fbeeeb] p-1">
-          {(["expense", "income"] as const).map((t) => (
+          {(["expense", "income"] as const).map((k) => (
             <button
-              key={t}
+              key={k}
               type="button"
-              onClick={() => changeType(t)}
-              className={`rounded-full px-3 py-1.5 text-sm capitalize transition ${
-                type === t ? "bg-[#2e3150] text-white shadow" : "text-[#6f5f5c]"
-              }`}
+              onClick={() => changeType(k)}
+              className={`rounded-full px-3 py-1.5 text-sm transition ${type === k ? "bg-[#2e3150] text-white shadow" : "text-[#6f5f5c]"}`}
             >
-              {t}
+              {k === "expense" ? t("expense") : t("incomeType")}
             </button>
           ))}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <label className="space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
-            Amount ({currency})
+            {t("amount")} ({currency})
             <input
               type="number"
               inputMode="decimal"
@@ -873,30 +800,32 @@ function TransactionForm({
             />
           </label>
           <label className="space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
-            Date
+            {t("date")}
             <input type="date" value={date} onChange={(e) => onDate(e.target.value)} className={`${input} normal-case tracking-normal`} />
           </label>
         </div>
         <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
-          Category
+          {t("category")}
           <select value={category} onChange={(e) => setCategory(e.target.value)} className={`${input} normal-case tracking-normal`}>
             {list.map((c) => (
-              <option key={c} value={c}>{c}</option>
+              <option key={c} value={c}>
+                {catLabel(c)}
+              </option>
             ))}
           </select>
         </label>
 
         {category === OTHER && (
           <div className="space-y-2 rounded-xl border border-dashed border-[#9ba0c8] bg-[#f5f6fc] p-3">
-            <p className="text-xs text-[#6f5f5c]">Add your own category</p>
+            <p className="text-xs text-[#6f5f5c]">{t("addOwnCategory")}</p>
             <div className="flex gap-2">
               <input
                 value={newCategory}
                 onChange={(e) => setNewCategory(e.target.value)}
                 maxLength={40}
-                placeholder="e.g. Pets, Charity, Side project"
+                placeholder={t("newCategoryPlaceholder")}
                 className={`${input} normal-case tracking-normal`}
-                aria-label="New category name"
+                aria-label={t("newCategoryName")}
               />
               <button
                 type="button"
@@ -904,14 +833,14 @@ function TransactionForm({
                 disabled={busy}
                 className="shrink-0 rounded-lg bg-[#9ba0c8] px-3 text-sm font-medium text-white hover:bg-[#7e85b5] disabled:opacity-60"
               >
-                Add
+                {t("add")}
               </button>
             </div>
           </div>
         )}
 
         <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
-          Note (optional)
+          {t("note")}
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} className={`${input} normal-case tracking-normal`} />
         </label>
         {error && <p className="text-sm text-[#b4574d]">{error}</p>}
@@ -920,7 +849,7 @@ function TransactionForm({
           disabled={busy}
           className="w-full rounded-full bg-[#2e3150] px-4 py-2.5 text-sm font-medium tracking-wide text-white transition hover:bg-[#434870] disabled:opacity-60"
         >
-          {busy ? "Saving…" : "Add transaction"}
+          {busy ? t("saving") : t("addTransaction")}
         </button>
       </form>
     </Card>
@@ -933,6 +862,7 @@ function BudgetPanel({
   budgets,
   spent,
   money,
+  catLabel,
   onSet,
 }: {
   currency: string;
@@ -940,19 +870,21 @@ function BudgetPanel({
   budgets: Record<string, number>;
   spent: Record<string, number>;
   money: (minor: number) => string;
+  catLabel: (c: string) => string;
   onSet: (category: string, limitMinor: number) => Promise<void>;
 }) {
+  const { t } = useI18n();
   return (
-    <Card title={`Monthly budgets · ${currency}`}>
-      <p className="mb-4 text-center text-xs text-[#8a6f6a]">Set a limit per expense category. Leave blank to remove.</p>
+    <Card title={`${t("monthlyBudgets")} · ${currency}`}>
+      <p className="mb-4 text-center text-xs text-[#8a6f6a]">{t("budgetHint")}</p>
       <div className="max-h-[28rem] overflow-auto rounded-xl border border-[#f1e3df]">
         <table className="w-full text-sm">
-          <thead className="sticky top-0 bg-[#ebc3bb] text-left text-xs uppercase tracking-wider text-[#4d3f3c]">
+          <thead className="sticky top-0 bg-[#ebc3bb] text-start text-xs uppercase tracking-wider text-[#4d3f3c]">
             <tr>
-              <th className="px-4 py-2.5 font-medium">Category</th>
-              <th className="px-4 py-2.5 font-medium">Budget</th>
-              <th className="px-4 py-2.5 text-right font-medium">Spent</th>
-              <th className="w-1/3 px-4 py-2.5 font-medium">Progress</th>
+              <th className="px-4 py-2.5 text-start font-medium">{t("colCategory")}</th>
+              <th className="px-4 py-2.5 text-start font-medium">{t("colBudget")}</th>
+              <th className="px-4 py-2.5 text-end font-medium">{t("colSpent")}</th>
+              <th className="w-1/3 px-4 py-2.5 text-start font-medium">{t("colProgress")}</th>
             </tr>
           </thead>
           <tbody>
@@ -963,31 +895,21 @@ function BudgetPanel({
               const over = limit > 0 && used > limit;
               return (
                 <tr key={c} className={i % 2 ? "bg-[#fdf7f6]" : "bg-white"}>
-                  <td className="px-4 py-2.5 font-medium text-[#2e3150]">{c}</td>
+                  <td className="px-4 py-2.5 font-medium text-[#2e3150]">{catLabel(c)}</td>
                   <td className="px-4 py-2.5">
-                    <BudgetInput
-                      key={`${currency}-${limit}`}
-                      currency={currency}
-                      limit={limit}
-                      onSave={(minor) => onSet(c, minor)}
-                    />
+                    <BudgetInput key={`${currency}-${limit}`} currency={currency} limit={limit} onSave={(minor) => onSet(c, minor)} />
                   </td>
-                  <td className={`whitespace-nowrap px-4 py-2.5 text-right ${over ? "font-semibold text-[#b4574d]" : "text-[#6f5f5c]"}`}>
-                    {money(used)}
-                  </td>
+                  <td className={`whitespace-nowrap px-4 py-2.5 text-end ${over ? "font-semibold text-[#b4574d]" : "text-[#6f5f5c]"}`}>{money(used)}</td>
                   <td className="px-4 py-2.5">
                     {limit > 0 ? (
                       <div className="flex items-center gap-3">
                         <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#f7ece9]">
-                          <div
-                            className={`h-full rounded-full ${over ? "bg-[#d98f83]" : "bg-[#9ba0c8]"}`}
-                            style={{ width: `${pct}%` }}
-                          />
+                          <div className={`h-full rounded-full ${over ? "bg-[#d98f83]" : "bg-[#9ba0c8]"}`} style={{ width: `${pct}%` }} />
                         </div>
-                        <span className="w-10 text-right text-xs text-[#6f5f5c]">{pct}%</span>
+                        <span className="w-10 text-end text-xs text-[#6f5f5c]">{pct}%</span>
                       </div>
                     ) : (
-                      <span className="text-xs text-[#b0a09c]">No limit set</span>
+                      <span className="text-xs text-[#b0a09c]">{t("noLimit")}</span>
                     )}
                   </td>
                 </tr>
@@ -1000,15 +922,8 @@ function BudgetPanel({
   );
 }
 
-function BudgetInput({
-  currency,
-  limit,
-  onSave,
-}: {
-  currency: string;
-  limit: number;
-  onSave: (minor: number) => Promise<void>;
-}) {
+function BudgetInput({ currency, limit, onSave }: { currency: string; limit: number; onSave: (minor: number) => Promise<void> }) {
+  const { t } = useI18n();
   // Parent passes a key that changes with the saved limit or currency, so the draft resets.
   const [value, setValue] = useState(limit > 0 ? minorToInput(limit, currency) : "");
   return (
@@ -1017,14 +932,14 @@ function BudgetInput({
       step={fractionStep(currency)}
       min="0"
       value={value}
-      placeholder="No limit"
+      placeholder={t("noLimitPlaceholder")}
       onChange={(e) => setValue(e.target.value)}
       onBlur={() => onSave(toMinor(value, currency))}
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
       }}
       className="w-28 rounded-md border border-[#ebcfc8] bg-white px-2 py-1 text-xs text-[#2e3150] outline-none focus:border-[#9ba0c8]"
-      aria-label="Monthly budget limit"
+      aria-label={t("budgetLimitAria")}
     />
   );
 }
