@@ -20,6 +20,7 @@ import { LangProvider, LangSwitch, useI18n, type Lang } from "@/lib/i18n";
 import { CATEGORY_AR, QUOTES } from "@/lib/content";
 import { Calendar, type DayTotals } from "@/components/Calendar";
 import { InvestingPanel } from "@/components/InvestingPanel";
+import { LearnPanel } from "@/components/LearnPanel";
 
 // Palette inspired by a soft blush / dusty periwinkle budget template.
 const CHART_COLORS = ["#9ba0c8", "#e8b4a9", "#c7cbe6", "#d98f83", "#7e85b5", "#f1d3cb", "#a9b8a6", "#d8cde8"];
@@ -317,7 +318,7 @@ function QuoteCard() {
 
 /* ---------- Dashboard ---------- */
 
-type View = "budget" | "investing";
+type View = "budget" | "investing" | "learn";
 
 function Dashboard({ name }: { name: string }) {
   const { t, lang } = useI18n();
@@ -480,14 +481,14 @@ function Dashboard({ name }: { name: string }) {
           <span className="hidden text-xs text-[#6f5f5c] sm:inline">{name}</span>
         </div>
         <nav className="flex rounded-full border border-[#ebcfc8] bg-white/70 p-0.5 text-sm">
-          {(["budget", "investing"] as const).map((v) => (
+          {(["budget", "investing", "learn"] as const).map((v) => (
             <button
               key={v}
               onClick={() => setView(v)}
               aria-current={view === v ? "page" : undefined}
               className={`rounded-full px-4 py-1.5 transition ${view === v ? "bg-[#2e3150] text-white" : "text-[#6f5f5c]"}`}
             >
-              {v === "budget" ? t("navBudget") : t("navInvesting")}
+              {v === "budget" ? t("navBudget") : v === "investing" ? t("navInvesting") : t("navLearn")}
             </button>
           ))}
         </nav>
@@ -510,6 +511,8 @@ function Dashboard({ name }: { name: string }) {
 
       {view === "investing" ? (
         <InvestingPanel currency={currency} money={money} />
+      ) : view === "learn" ? (
+        <LearnPanel currency={currency} />
       ) : (
         <>
           {/* Currency picker */}

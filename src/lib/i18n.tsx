@@ -157,6 +157,7 @@ const en = {
   booksHint: "A curated shortlist of widely read finance books. Each link opens the book on Open Library.",
   bookBy: "by",
   readOnline: "Find this book",
+  navLearn: "Learn & Grow",
 };
 
 type Dict = typeof en;
@@ -307,6 +308,7 @@ const ar: Dict = {
   booksHint: "قائمة مختارة من كتب مالية واسعة الانتشار. كل رابط يفتح الكتاب على Open Library.",
   bookBy: "تأليف",
   readOnline: "ابحث عن الكتاب",
+  navLearn: "تعلّم وانمُ",
 };
 
 const DICTS: Record<Lang, Dict> = { en, ar };
