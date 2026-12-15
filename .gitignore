@@ -43,3 +43,6 @@ next-env.d.ts
 
 # local tool config
 .claude/
+
+# Personal photo kept in the project folder; not part of the app
+Untitled-design-2023-07-31T120240.836-1.webp
