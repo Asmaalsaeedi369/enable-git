@@ -22,6 +22,7 @@ import { Calendar, type DayTotals } from "@/components/Calendar";
 import { InvestingPanel } from "@/components/InvestingPanel";
 import { LearnPanel } from "@/components/LearnPanel";
 import { MediaPanel } from "@/components/MediaPanel";
+import { ReceiptScanner } from "@/components/ReceiptScanner";
 
 // Palette inspired by a soft blush / dusty periwinkle budget template.
 const CHART_COLORS = ["#9ba0c8", "#e8b4a9", "#c7cbe6", "#d98f83", "#7e85b5", "#f1d3cb", "#a9b8a6", "#d8cde8"];
@@ -627,6 +628,13 @@ function Dashboard({ name }: { name: string }) {
                   onCreateCategory={createCategory}
                 />
               </div>
+
+              <ReceiptScanner
+                currency={currency}
+                categories={expenseCategories}
+                catLabel={catLabel}
+                onSave={addTransaction}
+              />
 
               <BudgetPanel
                 currency={currency}
