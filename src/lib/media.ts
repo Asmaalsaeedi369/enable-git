@@ -1,0 +1,63 @@
+import { getSupabase } from "@/lib/supabase";
+
+// Private storage bucket. Each user's files live in a folder named by their user id,
+// and the storage policies only allow access to that folder.
+export const BUCKET = "media";
+export const MAX_BYTES = 50 * 1024 * 1024;
+const SIGNED_URL_SECONDS = 3600;
+
+export type MediaItem = {
+  name: string;
+  path: string;
+  createdAt: string;
+  size: number;
+  mime: string;
+  url: string | null;
+};
+
+async function currentUserId(): Promise<string> {
+  const { data, error } = await getSupabase().auth.getUser();
+  if (error || !data.user) throw new Error("Please sign in again.");
+  return data.user.id;
+}
+
+export async function listMedia(): Promise<MediaItem[]> {
+  const sb = getSupabase();
+  const uid = await currentUserId();
+  const { data, error } = await sb.storage.from(BUCKET).list(uid, {
+    limit: 200,
+    sortBy: { column: "created_at", order: "desc" },
+  });
+  if (error) throw error;
+
+  // Folders come back without an id; only real files are shown.
+  const files = (data ?? []).filter((f) => f.id);
+  const links = await Promise.all(
+    files.map((f) => sb.storage.from(BUCKET).createSignedUrl(`${uid}/${f.name}`, SIGNED_URL_SECONDS)),
+  );
+
+  return files.map((f, i) => ({
+    name: f.name,
+    path: `${uid}/${f.name}`,
+    createdAt: f.created_at ?? "",
+    size: Number(f.metadata?.size ?? 0),
+    mime: String(f.metadata?.mimetype ?? ""),
+    url: links[i].data?.signedUrl ?? null,
+  }));
+}
+
+export async function uploadMedia(file: File): Promise<void> {
+  if (file.size > MAX_BYTES) throw new Error("File is larger than 50 MB.");
+  const uid = await currentUserId();
+  const safe = file.name.replace(/[^\w.-]+/g, "_").slice(0, 120);
+  const path = `${uid}/${Date.now()}-${safe}`;
+  const { error } = await getSupabase()
+    .storage.from(BUCKET)
+    .upload(path, file, { contentType: file.type || undefined, upsert: false });
+  if (error) throw error;
+}
+
+export async function removeMedia(path: string): Promise<void> {
+  const { error } = await getSupabase().storage.from(BUCKET).remove([path]);
+  if (error) throw error;
+}

@@ -161,6 +161,7 @@ const en = {
   prevQuote: "Previous quote",
   nextQuote: "Next quote",
   comingSoon: "Coming soon",
+  navMedia: "Photos & videos",
 };
 
 type Dict = typeof en;
@@ -315,6 +316,7 @@ const ar: Dict = {
   prevQuote: "الاقتباس السابق",
   nextQuote: "الاقتباس التالي",
   comingSoon: "قريبًا",
+  navMedia: "الصور والفيديو",
 };
 
 const DICTS: Record<Lang, Dict> = { en, ar };
