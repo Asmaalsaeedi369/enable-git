@@ -29,6 +29,7 @@ type ScanReply = {
   merchant: string;
   category: string;
   currency: string | null;
+  barcode: string;
   error?: string;
 };
 
@@ -49,6 +50,7 @@ const UI = {
   },
   noAmount: { en: "We couldn't find the amount. Type it in below.", ar: "لم نجد المبلغ. اكتبه أدناه." },
   amount: { en: "Amount", ar: "المبلغ" },
+  barcode: { en: "Barcode on receipt", ar: "الباركود على الإيصال" },
   currency: { en: "Currency", ar: "العملة" },
   currencyMismatch: {
     en: "This receipt is not in your budget currency. Check the amount and currency before saving.",
@@ -65,7 +67,7 @@ const UI = {
   enterAmount: { en: "Enter an amount greater than zero.", ar: "أدخل مبلغًا أكبر من صفر." },
 } satisfies Record<string, Bi>;
 
-type Draft = { amount: string; date: string; category: string; note: string; currency: string };
+type Draft = { amount: string; date: string; category: string; note: string; currency: string; barcode: string };
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
@@ -112,7 +114,7 @@ export function ReceiptScanner({
     setError(null);
     setNoAmount(false);
     // Prefill an empty form first, so the user can type even if the reader fails.
-    setDraft({ amount: "", date: todayISO(), category: categories[categories.length - 1], note: "", currency });
+    setDraft({ amount: "", date: todayISO(), category: categories[categories.length - 1], note: "", currency, barcode: "" });
     setBusy(true);
     try {
       if (!supabaseConfigured) throw new Error("not-configured");
@@ -135,6 +137,7 @@ export function ReceiptScanner({
         date: reply.date ?? todayISO(),
         category: categories.includes(reply.category) ? reply.category : categories[categories.length - 1],
         note: reply.merchant,
+        barcode: reply.barcode ?? "",
         currency: reply.currency && CURRENCIES.some((c) => c.code === reply.currency) ? reply.currency : currency,
       });
     } catch (err) {
@@ -166,6 +169,7 @@ export function ReceiptScanner({
         note: draft.note.trim(),
         date: draft.date,
         receiptUrl,
+        receiptBarcode: draft.barcode.trim() || null,
       });
       setDone(true);
       reset();
@@ -250,6 +254,10 @@ export function ReceiptScanner({
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
+                {L(UI.barcode)}
+                <input value={draft.barcode} maxLength={64} onChange={(e) => setDraft({ ...draft, barcode: e.target.value })} className={`${input} normal-case tracking-normal`} />
               </label>
               <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
                 {L(UI.note)}

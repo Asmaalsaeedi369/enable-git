@@ -10,9 +10,10 @@ type TxRow = {
   note: string;
   date: string;
   receipt_url: string | null;
+  receipt_barcode: string | null;
 };
 
-const COLUMNS = "id,type,amount_cents,currency,category,note,date,receipt_url";
+const COLUMNS = "id,type,amount_cents,currency,category,note,date,receipt_url,receipt_barcode";
 
 const fromRow = (r: TxRow): Transaction => ({
   id: r.id,
@@ -23,6 +24,7 @@ const fromRow = (r: TxRow): Transaction => ({
   note: r.note,
   date: r.date,
   receiptUrl: r.receipt_url?.startsWith("https://") ? r.receipt_url : null,
+  receiptBarcode: r.receipt_barcode ?? null,
 });
 
 export async function fetchTransactions(): Promise<Transaction[]> {
@@ -46,6 +48,7 @@ export async function insertTransaction(t: Omit<Transaction, "id">): Promise<Tra
       note: t.note,
       date: t.date,
       receipt_url: t.receiptUrl ?? null,
+      receipt_barcode: t.receiptBarcode ?? null,
     })
     .select(COLUMNS)
     .single();

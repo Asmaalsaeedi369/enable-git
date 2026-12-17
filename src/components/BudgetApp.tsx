@@ -684,7 +684,10 @@ function Dashboard({ name }: { name: string }) {
                                     <img src={tx.receiptUrl} alt="" className="h-9 w-9 rounded-md border border-[#f1e3df] object-cover" />
                                   </a>
                                 )}
-                                <span>{tx.note || "—"}</span>
+                                <span>
+                                  {tx.note || "—"}
+                                  {tx.receiptBarcode && <span className="block text-xs text-[#8a6f6a]">#{tx.receiptBarcode}</span>}
+                                </span>
                               </span>
                             </td>
                             <td className="px-4 py-2.5">

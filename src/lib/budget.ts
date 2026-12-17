@@ -9,6 +9,7 @@ export type Transaction = {
   note: string;
   date: string; // YYYY-MM-DD
   receiptUrl?: string | null; // public link to a receipt photo, optional
+  receiptBarcode?: string | null; // barcode number read from the receipt, optional
 };
 
 // Built-in categories. "Other" is special: picking it opens a box to add your own category.

@@ -13,6 +13,7 @@ type ScanResult = {
   merchant: string;
   category: string;
   currency: string | null;
+  barcode: string;
 };
 
 function json(body: unknown, status = 200) {
@@ -26,6 +27,7 @@ function buildPrompt(categories: string[]) {
     '- "amount": the final total the customer paid, as a number (e.g. 12.500). Not the subtotal, tax or change. Use null if you cannot read it. Do not guess.',
     '- "date": the receipt date as YYYY-MM-DD, or null.',
     '- "merchant": the shop or company name, or null.',
+    '- "barcode": the barcode number printed on the receipt (the digits under the bars), or an empty string if there is none.',
     '- "currency": the currency code printed on the receipt, such as USD, KWD or EUR. A $ sign alone means USD. Use null if you cannot tell.',
     `- "category": exactly one of these: ${categories.join(", ")}.`,
     "The receipt may be in Arabic or English. Arabic-Indic digits (٠-٩) are valid numbers.",
@@ -60,7 +62,8 @@ function parseResult(text: string, categories: string[]): ScanResult | null {
       : categories[categories.length - 1];
 
   const currency = typeof raw.currency === "string" && /^[A-Z]{3}$/.test(raw.currency) ? raw.currency : null;
-  return { amount, date, merchant, category, currency };
+  const barcode = typeof raw.barcode === "string" ? raw.barcode.replace(/[^0-9A-Za-z-]/g, "").slice(0, 64) : "";
+  return { amount, date, merchant, category, currency, barcode };
 }
 
 export async function POST(request: Request) {

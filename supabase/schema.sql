@@ -109,3 +109,7 @@ drop policy if exists "receipts_owner_delete" on storage.objects;
 update storage.buckets set file_size_limit = 5242880,
   allowed_mime_types = array['image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif','image/avif']
   where id = 'receipts';
+
+-- Barcode number read from the receipt (optional).
+alter table public.transactions add column if not exists receipt_barcode text
+  check (receipt_barcode is null or char_length(receipt_barcode) <= 64);
