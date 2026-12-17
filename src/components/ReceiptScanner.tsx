@@ -4,19 +4,42 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useI18n } from "@/lib/i18n";
 import { todayISO, type Transaction } from "@/lib/budget";
 import { toMinor } from "@/lib/currency";
-import { parseReceipt } from "@/lib/receipt";
 import { uploadMedia } from "@/lib/media";
+import { getSupabase, supabaseConfigured } from "@/lib/supabase";
+
+/** Converts any picked image to a JPEG no wider than 1600px (the AI reader takes JPEG only). */
+async function toJpegDataUrl(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / bitmap.width);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas not supported");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
+type ScanReply = { amount: number | null; date: string | null; merchant: string; category: string; error?: string };
 
 type Bi = { en: string; ar: string };
 
 const UI = {
   title: { en: "Scan a receipt", ar: "امسح الإيصال" },
   subtitle: {
-    en: "Take a photo of a receipt. We read the amount on your device and suggest a category. Check it, then save.",
-    ar: "صوّر الإيصال. نقرأ المبلغ على جهازك ونقترح فئة. راجعه ثم احفظه.",
+    en: "Take a photo of a receipt. AI reads the amount, date and category. Check them, then save.",
+    ar: "صوّر الإيصال. الذكاء الاصطناعي يقرأ المبلغ والتاريخ والفئة. راجعها ثم احفظ.",
   },
   take: { en: "Take or choose a photo", ar: "التقط صورة أو اختر ملفًا" },
   reading: { en: "Reading receipt…", ar: "جارٍ قراءة الإيصال…" },
+  signIn: { en: "Sign in to scan receipts.", ar: "سجّل الدخول لمسح الإيصالات." },
+  aiFailed: {
+    en: "The reader could not read this photo. Enter the details below yourself.",
+    ar: "تعذّرت قراءة الصورة. أدخل التفاصيل أدناه بنفسك.",
+  },
   noAmount: { en: "We couldn't find the amount. Type it in below.", ar: "لم نجد المبلغ. اكتبه أدناه." },
   amount: { en: "Amount", ar: "المبلغ" },
   date: { en: "Date", ar: "التاريخ" },
@@ -28,7 +51,6 @@ const UI = {
   discard: { en: "Discard", ar: "تجاهل" },
   saved: { en: "Saved as an expense.", ar: "تم حفظه كمصروف." },
   enterAmount: { en: "Enter an amount greater than zero.", ar: "أدخل مبلغًا أكبر من صفر." },
-  readFailed: { en: "Could not read this photo. Try a clearer one.", ar: "تعذّرت قراءة الصورة. جرّب صورة أوضح." },
 } satisfies Record<string, Bi>;
 
 type Draft = { amount: string; date: string; category: string; note: string };
@@ -52,7 +74,6 @@ export function ReceiptScanner({
   const [preview, setPreview] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [keepPhoto, setKeepPhoto] = useState(true);
-  const [progress, setProgress] = useState(0);
   const [busy, setBusy] = useState(false);
   const [noAmount, setNoAmount] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,29 +99,34 @@ export function ReceiptScanner({
     setDone(false);
     setError(null);
     setNoAmount(false);
+    // Prefill an empty form first, so the user can type even if the reader fails.
+    setDraft({ amount: "", date: todayISO(), category: categories[categories.length - 1], note: "" });
     setBusy(true);
-    setProgress(0);
     try {
-      // Loaded only when a receipt is scanned, so the page stays light.
-      const { createWorker } = await import("tesseract.js");
-      const worker = await createWorker(["eng", "ara"], 1, {
-        logger: (m) => setProgress(Math.round((m.progress ?? 0) * 100)),
+      if (!supabaseConfigured) throw new Error("not-configured");
+      const { data } = await getSupabase().auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error("not-signed-in");
+
+      const image = await toJpegDataUrl(picked);
+      const res = await fetch("/api/scan-receipt", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ image, categories }),
       });
-      try {
-        const { data } = await worker.recognize(picked);
-        const guess = parseReceipt(data.text);
-        setNoAmount(guess.amount === null);
-        setDraft({
-          amount: guess.amount !== null ? String(guess.amount) : "",
-          date: guess.date ?? todayISO(),
-          category: categories.includes(guess.category) ? guess.category : categories[categories.length - 1],
-          note: guess.merchantLine,
-        });
-      } finally {
-        await worker.terminate();
-      }
+      const reply = (await res.json()) as ScanReply;
+      if (!res.ok) throw new Error(reply.error ?? "scan-failed");
+
+      setNoAmount(reply.amount === null);
+      setDraft({
+        amount: reply.amount !== null ? String(reply.amount) : "",
+        date: reply.date ?? todayISO(),
+        category: categories.includes(reply.category) ? reply.category : categories[categories.length - 1],
+        note: reply.merchant,
+      });
     } catch (err) {
-      setError(L(UI.readFailed));
+      const msg = err instanceof Error ? err.message : "";
+      setError(msg === "not-signed-in" ? L(UI.signIn) : L(UI.aiFailed));
       console.error(err);
     } finally {
       setBusy(false);
@@ -157,13 +183,11 @@ export function ReceiptScanner({
         </div>
 
         {busy && (
-          <div className="space-y-2">
-            <p className="text-center text-sm text-[#6f5f5c]">
-              {L(UI.reading)} {progress}%
-            </p>
-            <div className="h-2 overflow-hidden rounded-full bg-[#f7ece9]">
-              <div className="h-full rounded-full bg-[#9ba0c8] transition-all" style={{ width: `${progress}%` }} />
-            </div>
+          <div className="flex flex-col items-center gap-2 py-2" role="status" aria-live="polite">
+            <span className="animate-bounce text-4xl" aria-hidden="true">
+              🤔
+            </span>
+            <p className="text-sm text-[#6f5f5c]">{L(UI.reading)}</p>
           </div>
         )}
 

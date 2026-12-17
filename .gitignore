@@ -46,3 +46,6 @@ next-env.d.ts
 
 # Personal photo kept in the project folder; not part of the app
 Untitled-design-2023-07-31T120240.836-1.webp
+
+# Downloaded OCR language data (not part of the app)
+*.traineddata
