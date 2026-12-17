@@ -3,7 +3,7 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useI18n } from "@/lib/i18n";
 import { todayISO, type Transaction } from "@/lib/budget";
-import { toMinor } from "@/lib/currency";
+import { CURRENCIES, toMinor } from "@/lib/currency";
 import { uploadReceipt } from "@/lib/media";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase";
 
@@ -23,7 +23,14 @@ async function toJpegDataUrl(file: File): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.85);
 }
 
-type ScanReply = { amount: number | null; date: string | null; merchant: string; category: string; error?: string };
+type ScanReply = {
+  amount: number | null;
+  date: string | null;
+  merchant: string;
+  category: string;
+  currency: string | null;
+  error?: string;
+};
 
 type Bi = { en: string; ar: string };
 
@@ -42,6 +49,11 @@ const UI = {
   },
   noAmount: { en: "We couldn't find the amount. Type it in below.", ar: "لم نجد المبلغ. اكتبه أدناه." },
   amount: { en: "Amount", ar: "المبلغ" },
+  currency: { en: "Currency", ar: "العملة" },
+  currencyMismatch: {
+    en: "This receipt is not in your budget currency. Check the amount and currency before saving.",
+    ar: "هذا الإيصال ليس بعملة ميزانيتك. راجع المبلغ والعملة قبل الحفظ.",
+  },
   date: { en: "Date", ar: "التاريخ" },
   category: { en: "Category", ar: "الفئة" },
   note: { en: "Shop or note", ar: "المتجر أو ملاحظة" },
@@ -53,7 +65,7 @@ const UI = {
   enterAmount: { en: "Enter an amount greater than zero.", ar: "أدخل مبلغًا أكبر من صفر." },
 } satisfies Record<string, Bi>;
 
-type Draft = { amount: string; date: string; category: string; note: string };
+type Draft = { amount: string; date: string; category: string; note: string; currency: string };
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
@@ -100,7 +112,7 @@ export function ReceiptScanner({
     setError(null);
     setNoAmount(false);
     // Prefill an empty form first, so the user can type even if the reader fails.
-    setDraft({ amount: "", date: todayISO(), category: categories[categories.length - 1], note: "" });
+    setDraft({ amount: "", date: todayISO(), category: categories[categories.length - 1], note: "", currency });
     setBusy(true);
     try {
       if (!supabaseConfigured) throw new Error("not-configured");
@@ -123,6 +135,7 @@ export function ReceiptScanner({
         date: reply.date ?? todayISO(),
         category: categories.includes(reply.category) ? reply.category : categories[categories.length - 1],
         note: reply.merchant,
+        currency: reply.currency && CURRENCIES.some((c) => c.code === reply.currency) ? reply.currency : currency,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
@@ -136,7 +149,7 @@ export function ReceiptScanner({
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!draft) return;
-    const minor = toMinor(draft.amount, currency);
+    const minor = toMinor(draft.amount, draft.currency);
     if (minor <= 0) {
       setError(L(UI.enterAmount));
       return;
@@ -148,7 +161,7 @@ export function ReceiptScanner({
       await onSave({
         type: "expense",
         amount: minor,
-        currency,
+        currency: draft.currency,
         category: draft.category,
         note: draft.note.trim(),
         date: draft.date,
@@ -202,7 +215,7 @@ export function ReceiptScanner({
             <div className="space-y-3">
               {noAmount && <p className="text-xs text-[#b4574d]">{L(UI.noAmount)}</p>}
               <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
-                {L(UI.amount)} ({currency})
+                {L(UI.amount)}
                 <input
                   type="number"
                   inputMode="decimal"
@@ -213,6 +226,17 @@ export function ReceiptScanner({
                   className={`${input} normal-case tracking-normal`}
                 />
               </label>
+              <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
+                {L(UI.currency)}
+                <select value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value })} className={`${input} normal-case tracking-normal`}>
+                  {CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code} · {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {draft.currency !== currency && <p className="text-xs text-[#b4574d]">{L(UI.currencyMismatch)}</p>}
               <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
                 {L(UI.date)}
                 <input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} className={`${input} normal-case tracking-normal`} />

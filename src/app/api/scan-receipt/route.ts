@@ -12,6 +12,7 @@ type ScanResult = {
   date: string | null;
   merchant: string;
   category: string;
+  currency: string | null;
 };
 
 function json(body: unknown, status = 200) {
@@ -25,9 +26,10 @@ function buildPrompt(categories: string[]) {
     '- "amount": the final total the customer paid, as a number (e.g. 12.500). Not the subtotal, tax or change. Use null if you cannot read it. Do not guess.',
     '- "date": the receipt date as YYYY-MM-DD, or null.',
     '- "merchant": the shop or company name, or null.',
+    '- "currency": the currency code printed on the receipt, such as USD, KWD or EUR. A $ sign alone means USD. Use null if you cannot tell.',
     `- "category": exactly one of these: ${categories.join(", ")}.`,
     "The receipt may be in Arabic or English. Arabic-Indic digits (٠-٩) are valid numbers.",
-    'Reply like: {"amount": 12.5, "date": "2026-03-12", "merchant": "Fresh Mart", "category": "Groceries"}',
+    'Reply like: {"amount": 12.5, "date": "2026-03-12", "merchant": "Fresh Mart", "category": "Groceries", "currency": "KWD"}',
   ].join("\n");
 }
 
@@ -57,7 +59,8 @@ function parseResult(text: string, categories: string[]): ScanResult | null {
       ? raw.category
       : categories[categories.length - 1];
 
-  return { amount, date, merchant, category };
+  const currency = typeof raw.currency === "string" && /^[A-Z]{3}$/.test(raw.currency) ? raw.currency : null;
+  return { amount, date, merchant, category, currency };
 }
 
 export async function POST(request: Request) {
