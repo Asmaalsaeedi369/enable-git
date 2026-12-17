@@ -57,6 +57,23 @@ export async function uploadMedia(file: File): Promise<void> {
   if (error) throw error;
 }
 
+// Public bucket for receipt photos. Anyone with the link can view the file;
+// uploads and deletes are still limited to the owner’s folder by the storage policies.
+export const RECEIPTS_BUCKET = "receipts";
+
+export async function uploadReceipt(file: File): Promise<string> {
+  if (file.size > MAX_BYTES) throw new Error("File is larger than 50 MB.");
+  const uid = await currentUserId();
+  const safe = file.name.replace(/[^\w.-]+/g, "_").slice(0, 120) || "receipt.jpg";
+  const path = `${uid}/${Date.now()}-${safe}`;
+  const sb = getSupabase();
+  const { error } = await sb.storage
+    .from(RECEIPTS_BUCKET)
+    .upload(path, file, { contentType: file.type || undefined, upsert: false });
+  if (error) throw error;
+  return sb.storage.from(RECEIPTS_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
 export async function removeMedia(path: string): Promise<void> {
   const { error } = await getSupabase().storage.from(BUCKET).remove([path]);
   if (error) throw error;

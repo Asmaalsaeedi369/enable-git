@@ -4,7 +4,7 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useI18n } from "@/lib/i18n";
 import { todayISO, type Transaction } from "@/lib/budget";
 import { toMinor } from "@/lib/currency";
-import { uploadMedia } from "@/lib/media";
+import { uploadReceipt } from "@/lib/media";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase";
 
 /** Converts any picked image to a JPEG no wider than 1600px (the AI reader takes JPEG only). */
@@ -45,7 +45,7 @@ const UI = {
   date: { en: "Date", ar: "التاريخ" },
   category: { en: "Category", ar: "الفئة" },
   note: { en: "Shop or note", ar: "المتجر أو ملاحظة" },
-  keep: { en: "Keep the photo in Photos & videos", ar: "احفظ الصورة في الصور والفيديو" },
+  keep: { en: "Keep the receipt photo (public link)", ar: "احفظ صورة الإيصال (رابط عام)" },
   save: { en: "Save as expense", ar: "احفظ كمصروف" },
   saving: { en: "Saving…", ar: "جارٍ الحفظ…" },
   discard: { en: "Discard", ar: "تجاهل" },
@@ -144,7 +144,7 @@ export function ReceiptScanner({
     setError(null);
     setBusy(true);
     try {
-      if (keepPhoto && file) await uploadMedia(file);
+      if (keepPhoto && file) await uploadReceipt(file);
       await onSave({
         type: "expense",
         amount: minor,
