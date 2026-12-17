@@ -94,43 +94,48 @@ function displayName(user: User): string {
 function AuthGate({ loading }: { loading: string }) {
   // undefined = still checking, null = signed out, Session = signed in.
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // True after the person opens a password-reset link: they must choose a new password first.
+  const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
     const sb = getSupabase();
     sb.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = sb.auth.onAuthStateChange((_event, s) => setSession(s));
+    const { data } = sb.auth.onAuthStateChange((event, s) => {
+      if (event === "PASSWORD_RECOVERY") setRecovering(true);
+      setSession(s);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
   if (session === undefined) return <div className="p-16 text-center font-serif text-lg text-[#8a6f6a]">{loading}</div>;
+  if (recovering && session) return <NewPasswordForm onDone={() => setRecovering(false)} />;
   if (session === null) return <AuthForm />;
   return <Dashboard name={displayName(session.user)} />;
 }
 
-/* ---------- Sign in / sign up ---------- */
+const AUTH_INPUT =
+  "w-full rounded-lg border border-[#ebcfc8] bg-white px-3 py-2.5 text-sm text-[#2e3150] outline-none focus:border-[#9ba0c8] focus:ring-2 focus:ring-[#c7cbe6]";
 
-function GoogleIcon() {
+function PasswordChecklist({ password }: { password: string }) {
+  const { t } = useI18n();
+  const checks = passwordChecks(password);
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4">
-      <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z" />
-      <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.5 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1C3.4 21.4 7.4 24 12 24z" />
-      <path fill="#FBBC05" d="M5.4 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.6.4-2.4V6.5H1.4C.5 8.2 0 10 0 12s.5 3.8 1.4 5.5l4-3.1z" />
-      <path fill="#EA4335" d="M12 4.8c1.7 0 3.3.6 4.5 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.4 0 3.4 2.6 1.4 6.5l4 3.1C6.3 6.9 8.9 4.8 12 4.8z" />
-    </svg>
-  );
-}
-
-function AppleIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor">
-      <path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.9-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.3 1.2 9.7.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.1-1.2 2.9-2.4.9-1.3 1.3-2.6 1.3-2.7-.1 0-2.6-1-2.6-3.9zM14 5.3c.7-.8 1.1-1.9 1-3-1 .0-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.6 2.8-1.4z" />
-    </svg>
+    <ul className="space-y-1 rounded-lg bg-[#fdf7f6] p-3 text-xs" aria-label={t("passwordRules")}>
+      {PASSWORD_RULES.map((rule) => {
+        const ok = checks[rule.key];
+        return (
+          <li key={rule.key} className={ok ? "text-[#5c7f6b]" : "text-[#8a6f6a]"}>
+            {ok ? "✓" : "•"} {t(`rule_${rule.key}` as "rule_length")}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 function AuthForm() {
   const { t } = useI18n();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -138,11 +143,35 @@ function AuthForm() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
-  const checks = passwordChecks(password);
   const signupBlocked = mode === "signup" && !passwordIsValid(password);
+
+  function switchMode(next: "signin" | "signup" | "forgot") {
+    setMode(next);
+    setError(null);
+    setInfo(null);
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    setError(null);
+    setInfo(null);
+
+    if (mode === "forgot") {
+      setBusy(true);
+      try {
+        const { error } = await getSupabase().auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/`,
+        });
+        if (error) throw error;
+        setInfo(t("resetSent"));
+      } catch (err) {
+        setError(messageOf(err));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     if (mode === "signup" && !USERNAME_RE.test(username.trim())) {
       setError(t("usernameInvalid"));
       return;
@@ -151,8 +180,6 @@ function AuthForm() {
       setError(t("passwordNotMet"));
       return;
     }
-    setError(null);
-    setInfo(null);
     setBusy(true);
     const sb = getSupabase();
     try {
@@ -175,71 +202,35 @@ function AuthForm() {
     }
   }
 
-  async function oauth(provider: "google" | "apple") {
-    setError(null);
-    setInfo(null);
-    const { error } = await getSupabase().auth.signInWithOAuth({
-      provider,
-      options: { redirectTo: window.location.origin },
-    });
-    if (error) setError(messageOf(error));
-  }
-
-  const input =
-    "w-full rounded-lg border border-[#ebcfc8] bg-white px-3 py-2.5 text-sm text-[#2e3150] outline-none focus:border-[#9ba0c8] focus:ring-2 focus:ring-[#c7cbe6]";
+  const buttonText = mode === "forgot" ? t("sendReset") : mode === "signin" ? t("signIn") : t("createAccount");
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md items-center px-4 py-10">
       <div className="w-full space-y-6 rounded-3xl border border-[#f1e3df] bg-white/90 p-8 shadow-[0_8px_24px_-12px_rgba(46,49,80,0.15)]">
-        <div className="flex items-start justify-between gap-3">
-          <div className="text-center flex-1">
-            <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">{t("appEyebrow")}</p>
-            <h1 className="mt-2 font-serif text-4xl text-[#2e3150]">{t("appTitle")}</h1>
-          </div>
+        <div className="text-center">
+          <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">{t("appEyebrow")}</p>
+          <h1 className="mt-2 font-serif text-4xl text-[#2e3150]">{t("appTitle")}</h1>
         </div>
         <div className="flex justify-center">
           <LangSwitch />
         </div>
-        <div className="grid grid-cols-2 gap-1.5 rounded-full bg-[#fbeeeb] p-1">
-          {(["signin", "signup"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setMode(m)}
-              className={`rounded-full px-3 py-1.5 text-sm transition ${mode === m ? "bg-[#2e3150] text-white shadow" : "text-[#6f5f5c]"}`}
-            >
-              {m === "signin" ? t("signIn") : t("createAccount")}
-            </button>
-          ))}
-        </div>
 
-        <div className="grid gap-2">
-          {/* Google and Apple sign-in are shown but not switched on yet: the providers are not
-              enabled in Supabase (Authentication → Sign In / Providers). Re-enable these buttons
-              once the provider has its client credentials. */}
-          <button
-            type="button"
-            disabled
-            onClick={() => oauth("google")}
-            className="flex w-full items-center justify-center gap-3 rounded-full border border-[#ebcfc8] bg-white px-4 py-2.5 text-sm text-[#2e3150] opacity-60"
-          >
-            <GoogleIcon /> {t("continueGoogle")}
-            <span className="ms-1 rounded-full bg-[#fbeeeb] px-2 py-0.5 text-[11px] text-[#8a6f6a]">{t("comingSoon")}</span>
-          </button>
-          <button
-            type="button"
-            disabled
-            onClick={() => oauth("apple")}
-            className="flex w-full items-center justify-center gap-3 rounded-full bg-black px-4 py-2.5 text-sm text-white opacity-60"
-          >
-            <AppleIcon /> {t("continueApple")}
-            <span className="ms-1 rounded-full bg-white/15 px-2 py-0.5 text-[11px] text-white">{t("comingSoon")}</span>
-          </button>
-        </div>
+        {mode !== "forgot" && (
+          <div className="grid grid-cols-2 gap-1.5 rounded-full bg-[#fbeeeb] p-1">
+            {(["signin", "signup"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => switchMode(m)}
+                className={`rounded-full px-3 py-1.5 text-sm transition ${mode === m ? "bg-[#2e3150] text-white shadow" : "text-[#6f5f5c]"}`}
+              >
+                {m === "signin" ? t("signIn") : t("createAccount")}
+              </button>
+            ))}
+          </div>
+        )}
 
-        <div className="flex items-center gap-3 text-xs uppercase tracking-widest text-[#b0a09c]">
-          <span className="h-px flex-1 bg-[#f1e3df]" /> {t("orEmail")} <span className="h-px flex-1 bg-[#f1e3df]" />
-        </div>
+        {mode === "forgot" && <p className="text-center text-sm text-[#6f5f5c]">{t("forgotIntro")}</p>}
 
         <form onSubmit={submit} className="space-y-4">
           {mode === "signup" && (
@@ -251,39 +242,43 @@ function AuthForm() {
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className={`${input} normal-case tracking-normal`}
+                className={`${AUTH_INPUT} normal-case tracking-normal`}
               />
               <span className="block text-[11px] normal-case tracking-normal text-[#b0a09c]">{t("usernameHint")}</span>
             </label>
           )}
           <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
             {t("email")}
-            <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={`${input} normal-case tracking-normal`} />
-          </label>
-          <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
-            {t("password")}
             <input
-              type="password"
+              type="email"
               required
-              autoComplete={mode === "signin" ? "current-password" : "new-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={`${input} normal-case tracking-normal`}
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={`${AUTH_INPUT} normal-case tracking-normal`}
             />
           </label>
-
-          {mode === "signup" && (
-            <ul className="space-y-1 rounded-lg bg-[#fdf7f6] p-3 text-xs" aria-label={t("passwordRules")}>
-              {PASSWORD_RULES.map((rule) => {
-                const ok = checks[rule.key];
-                return (
-                  <li key={rule.key} className={ok ? "text-[#5c7f6b]" : "text-[#8a6f6a]"}>
-                    {ok ? "✓" : "•"} {t(`rule_${rule.key}` as "rule_length")}
-                  </li>
-                );
-              })}
-            </ul>
+          {mode !== "forgot" && (
+            <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
+              {t("password")}
+              <input
+                type="password"
+                required
+                autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={`${AUTH_INPUT} normal-case tracking-normal`}
+              />
+            </label>
           )}
+          {mode === "signin" && (
+            <div className="text-end">
+              <button type="button" onClick={() => switchMode("forgot")} className="text-xs text-[#6f5f5c] underline underline-offset-4">
+                {t("forgotPassword")}
+              </button>
+            </div>
+          )}
+          {mode === "signup" && <PasswordChecklist password={password} />}
 
           {error && <p className="text-sm text-[#b4574d]">{error}</p>}
           {info && <p className="text-sm text-[#5c7f6b]">{info}</p>}
@@ -292,7 +287,76 @@ function AuthForm() {
             disabled={busy || signupBlocked}
             className="w-full rounded-full bg-[#2e3150] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#434870] disabled:opacity-50"
           >
-            {busy ? t("pleaseWait") : mode === "signin" ? t("signIn") : t("createAccount")}
+            {busy ? t("pleaseWait") : buttonText}
+          </button>
+        </form>
+
+        {mode === "forgot" && (
+          <div className="text-center">
+            <button type="button" onClick={() => switchMode("signin")} className="text-xs text-[#6f5f5c] underline underline-offset-4">
+              {t("backToSignIn")}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Shown after the person opens the link in their password-reset email.
+function NewPasswordForm({ onDone }: { onDone: () => void }) {
+  const { t } = useI18n();
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const blocked = !passwordIsValid(password);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (blocked) {
+      setError(t("passwordNotMet"));
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const { error } = await getSupabase().auth.updateUser({ password });
+      if (error) throw error;
+      onDone();
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto flex min-h-screen max-w-md items-center px-4 py-10">
+      <div className="w-full space-y-6 rounded-3xl border border-[#f1e3df] bg-white/90 p-8 shadow-[0_8px_24px_-12px_rgba(46,49,80,0.15)]">
+        <div className="text-center">
+          <p className="text-xs uppercase tracking-[0.35em] text-[#8a6f6a]">{t("appEyebrow")}</p>
+          <h1 className="mt-2 font-serif text-3xl text-[#2e3150]">{t("setNewPassword")}</h1>
+        </div>
+        <form onSubmit={submit} className="space-y-4">
+          <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
+            {t("password")}
+            <input
+              type="password"
+              required
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={`${AUTH_INPUT} normal-case tracking-normal`}
+            />
+          </label>
+          <PasswordChecklist password={password} />
+          {error && <p className="text-sm text-[#b4574d]">{error}</p>}
+          <button
+            type="submit"
+            disabled={busy || blocked}
+            className="w-full rounded-full bg-[#2e3150] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#434870] disabled:opacity-50"
+          >
+            {busy ? t("pleaseWait") : t("saveNewPassword")}
           </button>
         </form>
       </div>
