@@ -1,9 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 
-// Reads a receipt photo with Claude and returns the amount, date, merchant and category.
-// The API key lives only on the server (ANTHROPIC_API_KEY). Only signed-in users can call it.
+// Reads a receipt photo with a vision model (via OpenRouter) and returns the amount, date, merchant and category.
+// The key lives only on the server (OPENROUTER_API_KEY). Only signed-in users can call it.
 
-const MODEL = "claude-haiku-5-5";
+const DEFAULT_MODEL = "anthropic/claude-haiku-5.5";
 const MAX_IMAGE_CHARS = 2_000_000; // about 1.5 MB of base64 JPEG
 const MAX_CATEGORIES = 40;
 
@@ -61,7 +61,8 @@ function parseResult(text: string, categories: string[]): ScanResult | null {
 }
 
 export async function POST(request: Request) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  const model = process.env.OPENROUTER_MODEL || DEFAULT_MODEL;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!apiKey || !url || !anonKey) {
@@ -93,21 +94,22 @@ export async function POST(request: Request) {
 
   let reply: Response;
   try {
-    reply = await fetch("https://api.anthropic.com/v1/messages", {
+    reply = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
+        authorization: `Bearer ${apiKey}`,
+        "http-referer": "https://budget-tracker-asma.vercel.app",
+        "x-title": "Budget Tracker",
       },
       body: JSON.stringify({
-        model: MODEL,
+        model,
         max_tokens: 300,
         messages: [
           {
             role: "user",
             content: [
-              { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image.slice(prefix.length) } },
+              { type: "image_url", image_url: { url: image } },
               { type: "text", text: buildPrompt(categories) },
             ],
           },
@@ -122,8 +124,8 @@ export async function POST(request: Request) {
     return json({ error: "The reader could not read this photo. Enter the details yourself." }, 502);
   }
 
-  const payload = (await reply.json()) as { content?: { type: string; text?: string }[] };
-  const text = payload.content?.find((b) => b.type === "text")?.text ?? "";
+  const payload = (await reply.json()) as { choices?: { message?: { content?: string } }[] };
+  const text = payload.choices?.[0]?.message?.content ?? "";
   const result = parseResult(text, categories);
   if (!result) return json({ error: "The reader could not read this photo. Enter the details yourself." }, 502);
 
