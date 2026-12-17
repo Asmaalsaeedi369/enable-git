@@ -144,7 +144,7 @@ export function ReceiptScanner({
     setError(null);
     setBusy(true);
     try {
-      if (keepPhoto && file) await uploadReceipt(file);
+      const receiptUrl = keepPhoto && file ? await uploadReceipt(file) : null;
       await onSave({
         type: "expense",
         amount: minor,
@@ -152,6 +152,7 @@ export function ReceiptScanner({
         category: draft.category,
         note: draft.note.trim(),
         date: draft.date,
+        receiptUrl,
       });
       setDone(true);
       reset();

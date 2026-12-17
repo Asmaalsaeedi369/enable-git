@@ -101,3 +101,11 @@ create policy "receipts_owner_insert" on storage.objects for insert to authentic
   with check (bucket_id = 'receipts' and (storage.foldername(name))[1] = auth.uid()::text);
 create policy "receipts_owner_delete" on storage.objects for delete to authenticated
   using (bucket_id = 'receipts' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Optional receipt link on each transaction; receipts bucket: images only, 5 MB, no deletes.
+alter table public.transactions add column if not exists receipt_url text
+  check (receipt_url is null or char_length(receipt_url) <= 500);
+drop policy if exists "receipts_owner_delete" on storage.objects;
+update storage.buckets set file_size_limit = 5242880,
+  allowed_mime_types = array['image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif','image/avif']
+  where id = 'receipts';

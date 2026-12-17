@@ -162,6 +162,10 @@ const en = {
   nextQuote: "Next quote",
   comingSoon: "Coming soon",
   navMedia: "Photos & videos",
+  receiptAttach: "Attach receipt photo (optional)",
+  receiptView: "View receipt",
+  receiptOnlyImages: "Only image files can be uploaded.",
+  receiptTooLarge: "The image must be 5 MB or smaller.",
 };
 
 type Dict = typeof en;
@@ -317,6 +321,10 @@ const ar: Dict = {
   nextQuote: "الاقتباس التالي",
   comingSoon: "قريبًا",
   navMedia: "الصور والفيديو",
+  receiptAttach: "أرفق صورة الإيصال (اختياري)",
+  receiptView: "عرض الإيصال",
+  receiptOnlyImages: "يمكن رفع ملفات الصور فقط.",
+  receiptTooLarge: "يجب أن تكون الصورة 5 ميجابايت أو أقل.",
 };
 
 const DICTS: Record<Lang, Dict> = { en, ar };

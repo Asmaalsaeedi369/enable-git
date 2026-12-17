@@ -61,8 +61,11 @@ export async function uploadMedia(file: File): Promise<void> {
 // uploads and deletes are still limited to the owner’s folder by the storage policies.
 export const RECEIPTS_BUCKET = "receipts";
 
+export const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;
+
 export async function uploadReceipt(file: File): Promise<string> {
-  if (file.size > MAX_BYTES) throw new Error("File is larger than 50 MB.");
+  if (!file.type.startsWith("image/")) throw new Error("Only image files can be uploaded.");
+  if (file.size > RECEIPT_MAX_BYTES) throw new Error("The image must be 5 MB or smaller.");
   const uid = await currentUserId();
   const safe = file.name.replace(/[^\w.-]+/g, "_").slice(0, 120) || "receipt.jpg";
   const path = `${uid}/${Date.now()}-${safe}`;

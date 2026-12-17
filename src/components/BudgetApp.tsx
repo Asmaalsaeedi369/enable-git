@@ -23,6 +23,7 @@ import { InvestingPanel } from "@/components/InvestingPanel";
 import { LearnPanel } from "@/components/LearnPanel";
 import { MediaPanel } from "@/components/MediaPanel";
 import { ReceiptScanner } from "@/components/ReceiptScanner";
+import { uploadReceipt, RECEIPT_MAX_BYTES } from "@/lib/media";
 
 // Palette inspired by a soft blush / dusty periwinkle budget template.
 const CHART_COLORS = ["#9ba0c8", "#e8b4a9", "#c7cbe6", "#d98f83", "#7e85b5", "#f1d3cb", "#a9b8a6", "#d8cde8"];
@@ -675,7 +676,17 @@ function Dashboard({ name }: { name: string }) {
                         {visibleTx.map((tx, i) => (
                           <tr key={tx.id} className={i % 2 ? "bg-[#fdf7f6]" : "bg-white"}>
                             <td className="whitespace-nowrap px-4 py-2.5 text-[#6f5f5c]">{tx.date}</td>
-                            <td className="px-4 py-2.5 text-[#2e3150]">{tx.note || "—"}</td>
+                            <td className="px-4 py-2.5 text-[#2e3150]">
+                              <span className="flex items-center gap-2">
+                                {tx.receiptUrl && (
+                                  <a href={tx.receiptUrl} target="_blank" rel="noopener noreferrer" aria-label={t("receiptView")} className="shrink-0">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img src={tx.receiptUrl} alt="" className="h-9 w-9 rounded-md border border-[#f1e3df] object-cover" />
+                                  </a>
+                                )}
+                                <span>{tx.note || "—"}</span>
+                              </span>
+                            </td>
                             <td className="px-4 py-2.5">
                               <span className="rounded-full bg-[#c7cbe6]/50 px-2.5 py-0.5 text-xs text-[#2e3150]">{catLabel(tx.category)}</span>
                             </td>
@@ -825,6 +836,7 @@ function TransactionForm({
   const [newCategory, setNewCategory] = useState("");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -862,12 +874,21 @@ function TransactionForm({
     if (minor <= 0) return setError(t("enterAmount"));
     if (!date) return setError(t("pickDate"));
     if (category === OTHER && newCategory.trim()) return setError(t("clickAddFirst"));
+    if (receiptFile && !receiptFile.type.startsWith("image/")) return setError(t("receiptOnlyImages"));
+    if (receiptFile && receiptFile.size > RECEIPT_MAX_BYTES) return setError(t("receiptTooLarge"));
     setError(null);
     setBusy(true);
-    await onAdd({ type, amount: minor, currency, category, note: note.trim(), date });
-    setBusy(false);
-    setAmount("");
-    setNote("");
+    try {
+      const receiptUrl = receiptFile ? await uploadReceipt(receiptFile) : null;
+      await onAdd({ type, amount: minor, currency, category, note: note.trim(), date, receiptUrl });
+      setAmount("");
+      setNote("");
+      setReceiptFile(null);
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const input =
@@ -945,6 +966,15 @@ function TransactionForm({
         <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
           {t("note")}
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} className={`${input} normal-case tracking-normal`} />
+        </label>
+        <label className="block space-y-1 text-xs uppercase tracking-wider text-[#8a6f6a]">
+          {t("receiptAttach")}
+          <input
+            type="file"
+            accept="image/*"
+            onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
+            className="block w-full text-xs normal-case tracking-normal text-[#6f5f5c] file:mr-3 file:rounded-full file:border-0 file:bg-[#f7ece9] file:px-3 file:py-1.5 file:text-[#4d3f3c]"
+          />
         </label>
         {error && <p className="text-sm text-[#b4574d]">{error}</p>}
         <button

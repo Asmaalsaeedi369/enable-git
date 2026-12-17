@@ -8,6 +8,7 @@ export type Transaction = {
   category: string;
   note: string;
   date: string; // YYYY-MM-DD
+  receiptUrl?: string | null; // public link to a receipt photo, optional
 };
 
 // Built-in categories. "Other" is special: picking it opens a box to add your own category.
