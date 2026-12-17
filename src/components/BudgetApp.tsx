@@ -680,12 +680,7 @@ function Dashboard({ name }: { name: string }) {
                             <td className="whitespace-nowrap px-4 py-2.5 text-[#6f5f5c]">{tx.date}</td>
                             <td className="px-4 py-2.5 text-[#2e3150]">
                               <span className="flex items-center gap-2">
-                                {tx.receiptUrl && (
-                                  <a href={tx.receiptUrl} target="_blank" rel="noopener noreferrer" aria-label={t("receiptView")} className="shrink-0">
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img src={tx.receiptUrl} alt="" className="h-9 w-9 rounded-md border border-[#f1e3df] object-cover" />
-                                  </a>
-                                )}
+                                <ReceiptThumb url={tx.receiptUrl} label={t("receiptView")} />
                                 <span>
                                   {tx.note || "—"}
                                   {tx.receiptBarcode && <span className="block text-xs text-[#8a6f6a]">#{tx.receiptBarcode}</span>}
@@ -817,6 +812,27 @@ function SpendingChart({
   );
 }
 
+function ReceiptThumb({ url, label }: { url: string | null | undefined; label: string }) {
+  const [broken, setBroken] = useState(false);
+  if (!url || broken) {
+    return (
+      <span
+        aria-label={label}
+        title={label}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-dashed border-[#d9cbc8] bg-[#fdf7f6] text-sm text-[#b9a8a4]"
+      >
+        🧾
+      </span>
+    );
+  }
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" aria-label={label} className="shrink-0">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt="" onError={() => setBroken(true)} className="h-9 w-9 rounded-md border border-[#f1e3df] object-cover" />
+    </a>
+  );
+}
+
 function TransactionForm({
   currency,
   date,
@@ -842,6 +858,8 @@ function TransactionForm({
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [fileKey, setFileKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -873,6 +891,12 @@ function TransactionForm({
     }
   }
 
+  function pickReceipt(f: File | null) {
+    if (receiptPreview) URL.revokeObjectURL(receiptPreview);
+    setReceiptFile(f);
+    setReceiptPreview(f ? URL.createObjectURL(f) : null);
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     const minor = toMinor(amount, currency);
@@ -888,7 +912,8 @@ function TransactionForm({
       await onAdd({ type, amount: minor, currency, category, note: note.trim(), date, receiptUrl });
       setAmount("");
       setNote("");
-      setReceiptFile(null);
+      pickReceipt(null);
+      setFileKey((k) => k + 1);
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -977,10 +1002,15 @@ function TransactionForm({
           <input
             type="file"
             accept="image/*"
-            onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
+            key={fileKey}
+            onChange={(e) => pickReceipt(e.target.files?.[0] ?? null)}
             className="block w-full text-xs normal-case tracking-normal text-[#6f5f5c] file:mr-3 file:rounded-full file:border-0 file:bg-[#f7ece9] file:px-3 file:py-1.5 file:text-[#4d3f3c]"
           />
         </label>
+        {receiptPreview && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={receiptPreview} alt="" className="h-28 w-auto rounded-md border border-[#f1e3df] object-contain" />
+        )}
         {error && <p className="text-sm text-[#b4574d]">{error}</p>}
         <button
           type="submit"
