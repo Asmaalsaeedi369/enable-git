@@ -455,6 +455,8 @@ function Dashboard({ name }: { name: string }) {
     return attempt(async () => {
       const saved = await insertTransaction(tx);
       setTransactions((prev) => [saved, ...prev]);
+      // Show the view in the saved transaction's currency, so the new row is visible in the table.
+      setCurrency(tx.currency);
     });
   }
 
